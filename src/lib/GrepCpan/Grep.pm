@@ -22,14 +22,14 @@ use Simple::Accessor qw{
     git_binary root HEAD
 };
 
-use POSIX              qw{:sys_wait_h setsid};
-use Time::HiRes        ();
-use File::Path         ();
-use File::Slurper      ();
-use IO::Handle         ();
-use IO::Select         ();
-use Fcntl              qw(:flock SEEK_END);
-use Errno              qw(EWOULDBLOCK);
+use POSIX         qw{:sys_wait_h setsid};
+use Time::HiRes   ();
+use File::Path    ();
+use File::Slurper ();
+use IO::Handle    ();
+use IO::Select    ();
+use Fcntl         qw(:flock SEEK_END);
+use Errno         qw(EWOULDBLOCK);
 
 use FindBin;
 use utf8;
@@ -289,10 +289,12 @@ sub do_search ( $self, %opts ) {
 
     # git refused the pattern (or failed): say so, never answer "no results"
     if ( my $error = $cache->{search_error} ) {
-        my $what = $error =~ m{-e option} ? 'Invalid regular expression'
-            :                                'Search failed';
-        return $self->_no_search_result(
-            $t0, { q => { error => "$what: $error", value => $search } } );
+        my $what
+            = $error =~ m{-e option}
+            ? 'Invalid regular expression'
+            : 'Search failed';
+        return $self->_no_search_result( $t0,
+            { q => { error => "$what: $error", value => $search } } );
     }
 
     my $elapsed = sprintf( "%.3f",
@@ -307,9 +309,10 @@ sub do_search ( $self, %opts ) {
         results            => $output,
         time_elapsed       => $elapsed,
         is_a_known_distro  => $is_a_known_distro,
-        page_count         => $self->_page_count( $cache, $search_distro,
-            $is_a_known_distro, $search_file ),
-        version            => $self->current_version(),
+        page_count         => $self->_page_count(
+            $cache, $search_distro, $is_a_known_distro, $search_file
+        ),
+        version => $self->current_version(),
     };
 }
 
@@ -548,7 +551,8 @@ sub _page_count ( $self, $cache, $distro, $is_a_known_distro, $search_file ) {
     }
     else {
         my $distro_re = _distro_filter_regex($distro);
-        my @distros   = $distro_re
+        my @distros
+            = $distro_re
             ? grep { $_ =~ $distro_re } keys $cache->{distros}->%*
             : keys $cache->{distros}->%*;
         $total = @distros;
@@ -864,17 +868,18 @@ sub _get_match_cache(
     my $too_busy
         = !!( scalar @$list_files && $list_files->[0] eq TOO_BUSY_MARKER() );
     if ($too_busy) {
-        @$list_files = ();
+        @$list_files        = ();
         $search_in_progress = 0;
     }
 
-    # git answered nothing because it failed: keep its message, the run is over
+   # git answered nothing because it failed: keep its message, the run is over
     my $search_error = q{};
-    if (    @$list_files
-        && substr( $list_files->[-1], 0, length GREP_ERROR_MARKER() )
-        eq GREP_ERROR_MARKER() )
+    if ( @$list_files
+        && substr( $list_files->[-1], 0, length GREP_ERROR_MARKER() ) eq
+        GREP_ERROR_MARKER() )
     {
-        $search_error = substr( pop @$list_files, length GREP_ERROR_MARKER() );
+        $search_error
+            = substr( pop @$list_files, length GREP_ERROR_MARKER() );
         $search_in_progress = 0;
     }
 
@@ -909,9 +914,9 @@ sub _get_match_cache(
     };
     $cache->{adjusted_request} = $adjusted_request;
 
-    # neither a failed run nor a refused one is an answer: caching either would
-    # repeat it until the cache version changes, so only a search that ran is
-    # worth saving
+   # neither a failed run nor a refused one is an answer: caching either would
+   # repeat it until the cache version changes, so only a search that ran is
+   # worth saving
     if (   !$search_in_progress
         && !length $search_error
         && !$too_busy )
@@ -1032,8 +1037,9 @@ sub run_git_cmd_limit ( $self, %opts ) {
                 last if $line eq END_OF_FILE_MARKER();
 
                 # keep the error line: the caller turns it into a message
-                last if substr( $line, 0, length GREP_ERROR_MARKER() )
-                    eq GREP_ERROR_MARKER();
+                last
+                    if substr( $line, 0, length GREP_ERROR_MARKER() ) eq
+                    GREP_ERROR_MARKER();
             }
             1;
         };
@@ -1107,10 +1113,11 @@ sub run_git_cmd_limit ( $self, %opts ) {
             $to_cache = IO::Handle->new;
             open( $to_cache, q{>}, $cache_file )
                 or do {
-                    # a cache we cannot open must not cost the answer: git runs
-                    # anyway, the results go through the pipe only
-                    warn "Cannot open cache file $cache_file: $!";
-                    $to_cache = undef;
+
+                # a cache we cannot open must not cost the answer: git runs
+                # anyway, the results go through the pipe only
+                warn "Cannot open cache file $cache_file: $!";
+                $to_cache = undef;
                 };
             if ($to_cache) {
                 $to_cache->autoflush(1);
@@ -1136,17 +1143,19 @@ sub run_git_cmd_limit ( $self, %opts ) {
             if ($to_cache) {
                 print {$to_cache} $_
                     or do {
-                        # a half written raw cache has no end marker, so no
-                        # reader will take it for a result: drop the cache
-                        warn "Cannot write cache file $cache_file: $!";
-                        $to_cache = undef;
+
+                    # a half written raw cache has no end marker, so no
+                    # reader will take it for a result: drop the cache
+                    warn "Cannot write cache file $cache_file: $!";
+                    $to_cache = undef;
                     };
             }
             last if ++$counter > $limit_bg_process;
         }
-        # git's stderr goes to a pipe close() would throw away, so take it now
-        # — without ever blocking: a run we stopped early can leave git waiting
-        # on a full stdout pipe, and waiting on its stderr would hang the kid
+
+       # git's stderr goes to a pipe close() would throw away, so take it now
+       # — without ever blocking: a run we stopped early can leave git waiting
+       # on a full stdout pipe, and waiting on its stderr would hang the kid
         my $stderr = q{};
         if ( my $err_fh = $run->stderr ) {
             my $poll  = IO::Select->new($err_fh);
@@ -1167,7 +1176,8 @@ sub run_git_cmd_limit ( $self, %opts ) {
             close $to_cache if defined $to_cache;
             unlink $cache_file
                 if $cache_file;    # a failed run must not look like a search
-            print {$CW} GREP_ERROR_MARKER() . $why . "\n" if $can_write_to_pipe;
+            print {$CW} GREP_ERROR_MARKER() . $why . "\n"
+                if $can_write_to_pipe;
             exit 1;
         }
 

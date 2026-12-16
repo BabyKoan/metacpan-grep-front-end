@@ -196,25 +196,41 @@ sub massage_path ( $self, $s ) {
     return $s;
 }
 
-## TODO factorize
-# Define builder methods for integer configuration values
-BEGIN {
-    # initialize (integer) value from config
-    foreach my $key (
-        qw{distros_per_page search_context search_context_distro search_context_file}
-        )
-    {
-        my $sub  = '_build_' . $key;
-        my $code = sub ($self) {
-            my $v = $self->config()->{limit}{$key};
-            die "Missing configuration for limit.$key" unless defined $v;
-            return int($v);
-        };
+# The four builders below turn one key of the 'limit' section of the config
+# into an integer. A key that is not configured is a mistake, so each one dies
+# instead of inventing a default.
+sub _build_distros_per_page($self) {
 
-        # Install the method in the current package
-        no strict 'refs';    ## no critic qw(ProhibitNoStrict)
-        *$sub = $code;
-    }
+    my $v = $self->config()->{limit}{distros_per_page};
+    die "Missing configuration for limit.distros_per_page" unless defined $v;
+
+    return int($v);
+}
+
+sub _build_search_context($self) {
+
+    my $v = $self->config()->{limit}{search_context};
+    die "Missing configuration for limit.search_context" unless defined $v;
+
+    return int($v);
+}
+
+sub _build_search_context_distro($self) {
+
+    my $v = $self->config()->{limit}{search_context_distro};
+    die "Missing configuration for limit.search_context_distro"
+        unless defined $v;
+
+    return int($v);
+}
+
+sub _build_search_context_file($self) {
+
+    my $v = $self->config()->{limit}{search_context_file};
+    die "Missing configuration for limit.search_context_file"
+        unless defined $v;
+
+    return int($v);
 }
 
 # Strip newlines and NULs, which one git argument cannot carry: rewriting any

@@ -9,6 +9,7 @@ BEGIN {
 use Test::Grep::MetaCPAN;
 
 use grepcpan;
+use GrepCpan::Grep ();
 use Test2::Bundle::Extended;
 use Test2::Tools::Explain;
 use Plack::Test;
@@ -20,14 +21,28 @@ use JSON::MaybeXS ();
 my $rules = grepcpan::config()->{'grepcpan'}->{'default_ignore_files'};
 ok length $rules, 'config.yml holds default_ignore_files';
 
-{
-    my $js = "$FindBin::Bin/../public/javascripts/grepcpan.js";
-    open my $fh, '<', $js or die "$js: $!";
-    my ($list) = map { m{defaultIgnoreList:\s*"([^"]+)"} ? $1 : () } <$fh>;
-    is $rules, $list, 'config.yml and grepcpan.js hold the same rules';
+my $test = Plack::Test->create( grepcpan->to_app );
+
+# grepcpan.js reads the rules off the rendered form, so the page carrying
+# exactly what config.yml holds is the whole contract between the two.
+for my $route ( '/', '/search?q=Mojo' ) {
+    my $res = $test->request( GET $route );
+    ok $res->is_success, "[GET $route] successful";
+    like $res->content,
+        qr{id="search-form"[^>]*data-default-ignore-list="\Q$rules\E"},
+        "the form on $route hands the rules to grepcpan.js";
 }
 
-my $test = Plack::Test->create( grepcpan->to_app );
+# every entry of the default exclude list reaches git as a rule
+{
+    my @entries = split /\s*,\s*/, $rules;
+    my $grep
+        = GrepCpan::Grep->new( config => grepcpan::config()->{'grepcpan'} );
+    is scalar $grep->_parse_ignore_files($rules)->@*, scalar @entries,
+        'no default exclude rule is dropped';
+    is [ grep {m{\?}} @entries ], [],
+        'no entry uses a regex ? (git reads ? as one character)';
+}
 
 my $files_for = sub {
     my ($query) = @_;

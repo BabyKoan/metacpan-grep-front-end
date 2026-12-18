@@ -1,4 +1,4 @@
-<form action="/search" id="search-form" class="gc-search" role="search">
+<form action="/search" id="search-form" class="gc-search" role="search" data-default-ignore-list="<% default_ignore_files | html %>">
 <% IF home %>
   <input type="hidden" name="_bb" id="cache-buster" value="<% cache_buster | html %>">
 <% END %>

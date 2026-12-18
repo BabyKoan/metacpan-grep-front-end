@@ -27,6 +27,7 @@ use Time::HiRes        ();
 use File::Path         ();
 use File::Slurper      ();
 use IO::Handle         ();
+use IO::Select         ();
 use Fcntl              qw(:flock SEEK_END);
 
 use FindBin;
@@ -37,6 +38,9 @@ use Encode      ();
 
 use constant END_OF_FILE_MARKER => qq{##______END_OF_FILE_MARKER______##};
 use constant TOO_BUSY_MARKER    => qq{##______TOO_BUSY_MARKER______##};
+
+# a run that answered nothing because git itself failed, followed by git's message
+use constant GREP_ERROR_MARKER => qq{##______GREP_ERROR______##};
 
 use constant CACHE_IS_ENABLED => 1;
 
@@ -230,26 +234,6 @@ sub _get_git_grep_flavor($s) {
     return q{-P};
 }
 
-# Validate a search string as a PCRE pattern.
-# Returns undef if valid, or the error message if invalid.
-sub _validate_pcre_pattern($s) {
-    return undef unless defined $s;
-    return undef if _get_git_grep_flavor($s) eq q{--fixed-string};
-
-    local $@;
-    eval {
-        no warnings 'regexp';    # user patterns may have unescaped braces
-        qr/$s/;
-    };
-    if ($@) {
-        my $err = $@;
-        $err =~ s{ at .+ line \d+.*}{}s;    # strip Perl location info
-        $err =~ s{^\s+|\s+$}{}g;
-        return $err;
-    }
-    return undef;
-}
-
 # idea use git rev-parse HEAD to include it in the cache name
 
 sub do_search ( $self, %opts ) {
@@ -275,20 +259,6 @@ sub do_search ( $self, %opts ) {
 
     $search = _sanitize_search($search);
 
-    # Validate regex before running git grep — invalid PCRE would silently
-    # return empty results, confusing users.
-    if ( my $regex_error = _validate_pcre_pattern($search) ) {
-        return $self->_no_search_result(
-            $t0,
-            {
-                q => {
-                    error => "Invalid regular expression: $regex_error",
-                    value => $search,
-                },
-            }
-        );
-    }
-
     # pick the flavor from characters: most UTF-8 bytes are not \p{L}
     $opts{flavor} = _get_git_grep_flavor($search);
 
@@ -299,6 +269,14 @@ sub do_search ( $self, %opts ) {
     my $cache             = $results->{cache};
     my $output            = $results->{output};
     my $is_a_known_distro = $results->{is_a_known_distro};
+
+    # git refused the pattern (or failed): say so, never answer "no results"
+    if ( my $error = $cache->{search_error} ) {
+        my $what = $error =~ m{-e option} ? 'Invalid regular expression'
+            :                                'Search failed';
+        return $self->_no_search_result(
+            $t0, { q => { error => "$what: $error", value => $search } } );
+    }
 
     my $elapsed = sprintf( "%.3f",
         Time::HiRes::tv_interval( $t0, [Time::HiRes::gettimeofday] ) );
@@ -846,11 +824,22 @@ sub _get_match_cache(
         $search_in_progress = 0;
     }
 
+    # git answered nothing because it failed: keep its message, the run is over
+    my $search_error = q{};
+    if (    @$list_files
+        && substr( $list_files->[-1], 0, length GREP_ERROR_MARKER() )
+        eq GREP_ERROR_MARKER() )
+    {
+        $search_error = substr( pop @$list_files, length GREP_ERROR_MARKER() );
+        $search_in_progress = 0;
+    }
+
     my $cache = {
         distros            => {},
         search             => $search,
-        search_in_progress => $search_in_progress
+        search_in_progress => $search_in_progress,
     };
+    $cache->{search_error} = $search_error if length $search_error;
     my $match_files = scalar @$list_files;
     $cache->{is_incomplete} = 1 if $match_files >= $raw_limit;
 
@@ -875,7 +864,8 @@ sub _get_match_cache(
     };
     $cache->{adjusted_request} = $adjusted_request;
 
-    if ( !$search_in_progress ) {
+    # a failed run is not an answer: cache nothing, ask again next time
+    if ( !$search_in_progress && !length $search_error ) {
 
         $self->_save_cache( $request_cache_file, $cache );
         $self->_save_cache( $cache_file,         $cache );
@@ -953,6 +943,10 @@ sub run_git_cmd_limit ( $self, %opts ) {
                 last if ++$c > $limit;
 
                 last if $line eq END_OF_FILE_MARKER();
+
+                # keep the error line: the caller turns it into a message
+                last if substr( $line, 0, length GREP_ERROR_MARKER() )
+                    eq GREP_ERROR_MARKER();
             }
             1;
         };
@@ -1041,7 +1035,33 @@ sub run_git_cmd_limit ( $self, %opts ) {
             }
             last if ++$counter > $limit_bg_process;
         }
+        # git's stderr goes to a pipe close() would throw away, so take it now
+        # — without ever blocking: a run we stopped early can leave git waiting
+        # on a full stdout pipe, and waiting on its stderr would hang the kid
+        my $stderr = q{};
+        if ( my $err_fh = $run->stderr ) {
+            my $poll  = IO::Select->new($err_fh);
+            my $chunk = q{};
+            $stderr .= $chunk
+                while $poll->can_read(0) && sysread( $err_fh, $chunk, 1024 );
+        }
         $run->close;
+
+        # git grep answers 0 (a match) or 1 (none); a killed run keeps its
+        # "search in progress" path, so report only a clean non-answer
+        if ( !$run->signal && $run->exit > 1 ) {
+            my ($why) = grep {length} split m{\n}, $stderr;
+            $why //= 'git grep exited with status ' . $run->exit;
+            $why =~ s{\A(?:fatal|error): \s*}{};
+            $why = substr $why, 0, 200;
+
+            close $to_cache if defined $to_cache;
+            unlink $cache_file
+                if $cache_file;    # a failed run must not look like a search
+            print {$CW} GREP_ERROR_MARKER() . $why . "\n" if $can_write_to_pipe;
+            exit 1;
+        }
+
         if ($cache_file) {
             print {$to_cache}
                 qq{\n};    # in case of the last line did not had a newline

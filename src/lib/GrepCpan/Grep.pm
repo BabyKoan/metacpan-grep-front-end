@@ -867,8 +867,17 @@ sub _get_match_cache(
     # a failed run is not an answer: cache nothing, ask again next time
     if ( !$search_in_progress && !length $search_error ) {
 
-        $self->_save_cache( $request_cache_file, $cache );
-        $self->_save_cache( $cache_file,         $cache );
+        # a cache the disk refuses is not a failed search either: the results
+        # are already here, so answer them and let the log name the disk
+        eval {
+            $self->_save_cache( $request_cache_file, $cache );
+            $self->_save_cache( $cache_file,         $cache );
+            1;
+        } or do {
+            my $why = $@ || 'unknown error';
+            chomp $why;
+            warn "Cannot cache this search, answering it uncached: $why";
+        };
         unlink $raw_cache_file if -e $raw_cache_file;
     }
 
@@ -1019,8 +1028,13 @@ sub run_git_cmd_limit ( $self, %opts ) {
         if ($cache_file) {
             $to_cache = IO::Handle->new;
             open( $to_cache, q{>}, $cache_file )
-                or die "Cannot open cache file: $!";
-            $to_cache->autoflush(1);
+                or do {
+                    # a cache we cannot open must not cost the answer: git runs
+                    # anyway, the results go through the pipe only
+                    warn "Cannot open cache file $cache_file: $!";
+                    $to_cache = undef;
+                };
+            $to_cache->autoflush(1) if $to_cache;
         }
 
         $run = $self->git->command(@$cmd);
@@ -1030,8 +1044,14 @@ sub run_git_cmd_limit ( $self, %opts ) {
         while ( readline $log ) {
             print {$CW} $_
                 if $can_write_to_pipe;    # return the line to our parent
-            if ($cache_file) {
-                print {$to_cache} $_ or die;    # if file is removed
+            if ($to_cache) {
+                print {$to_cache} $_
+                    or do {
+                        # a half written raw cache has no end marker, so no
+                        # reader will take it for a result: drop the cache
+                        warn "Cannot write cache file $cache_file: $!";
+                        $to_cache = undef;
+                    };
             }
             last if ++$counter > $limit_bg_process;
         }
@@ -1062,7 +1082,7 @@ sub run_git_cmd_limit ( $self, %opts ) {
             exit 1;
         }
 
-        if ($cache_file) {
+        if ($to_cache) {
             print {$to_cache}
                 qq{\n};    # in case of the last line did not had a newline
             print {$to_cache} END_OF_FILE_MARKER() . qq{\n};

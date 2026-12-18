@@ -98,6 +98,62 @@ my $cmd
     }
 }
 
+{
+    note "a raw cache file the disk refuses";
+
+   # the child names the cache failure in its own process; what the caller has
+   # to be able to see is the answer, so read it, not the log
+    my $out;
+    {
+        local $SIG{__WARN__} = sub { };
+        $out = $grep->run_git_cmd_limit(
+            cache_file       => "$tmpdir/no-such-dir/search.cache.raw",
+            cmd              => $cmd,
+            limit            => 4000,
+            limit_bg_process => 5000,
+        );
+    }
+
+    is $out->[-1], GrepCpan::Grep::END_OF_FILE_MARKER(),
+        'the run is complete, so it is not reported as still in progress';
+    is scalar @$out, 3001, 'all 3000 matches came back through the pipe';
+}
+
+{
+    note "a Sereal cache file the disk refuses";
+
+    my $uncached_dir = "$tmpdir/cache-uncached";
+    File::Path::make_path($uncached_dir);
+
+    my $wide = GrepCpan::Grep->new(
+        config => {
+            %$config,
+            limit => {
+                files_per_search => 4000,
+                files_git_run_bg => 5000,
+            },
+        }
+    );
+    $wide->{cache} = $uncached_dir;
+    $wide->{git}   = $r;
+
+    my ( $cache, @warnings );
+    {
+        no warnings 'redefine';
+        local *Sereal::write_sereal = sub { die "No space left on device\n" };
+        local $SIG{__WARN__} = sub { push @warnings, @_ };
+        $cache = $wide->_get_match_cache( 'FINDME', '--fixed-string',
+            undef, undef, 0, undef );
+    }
+
+    is $cache->{match}{files}, 3000, 'the search answered without a cache';
+    ok !glob("$uncached_dir/*.cache"), 'no half written cache was left';
+    ok(
+        ( grep {/answering it uncached/} @warnings ),
+        'the cache failure is reported, not fatal'
+    ) or diag explain \@warnings;
+}
+
 1 while waitpid( -1, POSIX::WNOHANG() ) > 0;
 
 done_testing;

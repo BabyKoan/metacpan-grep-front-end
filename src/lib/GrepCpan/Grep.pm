@@ -262,6 +262,11 @@ sub do_search ( $self, %opts ) {
         $opts{caseinsensitive}, $opts{ignore_files},
         );
 
+    # one spelling of the distro filter everywhere it is used: the git
+    # pathspec, the cached distro lookup, and the page count below
+    $search_distro = $opts{search_distro}
+        = _normalize_distro_filter($search_distro);
+
     my $t0 = [Time::HiRes::gettimeofday];
 
     # an empty pattern would make git grep list every file of CPAN
@@ -306,6 +311,8 @@ sub do_search ( $self, %opts ) {
         results            => $output,
         time_elapsed       => $elapsed,
         is_a_known_distro  => $is_a_known_distro,
+        page_count         => $self->_page_count( $cache, $search_distro,
+            $is_a_known_distro, $search_file ),
         version            => $self->current_version(),
     };
 }
@@ -321,6 +328,7 @@ sub _no_search_result ( $self, $t0, $adjusted_request = {} ) {
         time_elapsed       => sprintf( "%.3f",
             Time::HiRes::tv_interval( $t0, [Time::HiRes::gettimeofday] ) ),
         is_a_known_distro => 0,
+        page_count        => 1,
         version           => $self->current_version(),
     };
 }
@@ -515,6 +523,39 @@ sub _distro_filter_regex($distro) {
     my $re     = join '',
         map { m{^\.?\*$} ? '.*' : quotemeta } split m{(\.?\*)}, $distro;
     return qr{$anchor$re}i;
+}
+
+# Turn the MetaCPAN spelling of a distro filter into the name the cached distro
+# table uses: '::' reads as '-', a leading '^' is dropped (the directory
+# structure already anchors it) and '.*' is the regex spelling of '*'.
+sub _normalize_distro_filter ($distro) {
+    return $distro unless defined $distro;
+    $distro =~ s{::+}{-}g;
+    $distro =~ s{^\^}{};
+    $distro =~ s{\.\*}{*}g;
+    return $distro;
+}
+
+# Pages the pager has to offer, counting the list get_list_of_files_to_search
+# actually walks: every file of a known distro, otherwise one candidate file per
+# distro matching the glob. A single file (the ?f= view) is one page.
+sub _page_count ( $self, $cache, $distro, $is_a_known_distro, $search_file ) {
+
+    return 1 if defined $search_file && length $search_file;
+
+    my $total;
+    if ($is_a_known_distro) {
+        $total = scalar $cache->{distros}{$distro}{files}->@*;
+    }
+    else {
+        my $distro_re = _distro_filter_regex($distro);
+        my @distros   = $distro_re
+            ? grep { $_ =~ $distro_re } keys $cache->{distros}->%*
+            : keys $cache->{distros}->%*;
+        $total = @distros;
+    }
+
+    return int( ( $total - 1 ) / $self->distros_per_page ) + 1;
 }
 
 sub get_list_of_files_to_search( $self, $cache, $search, $page, $distro,
@@ -742,13 +783,7 @@ sub _get_match_cache(
 
     my $adjusted_request = {};
 
-    $search_distro =~ s{::+}{-}g if defined $search_distro;
-
-    # strip leading ^ anchor — the glob is already anchored by directory structure
-    $search_distro =~ s{^\^}{} if defined $search_distro;
-
-    # '.*' is the regex spelling of the glob '*'
-    $search_distro =~ s{\.\*}{*}g if defined $search_distro;
+    $search_distro = _normalize_distro_filter($search_distro);
 
     # the distro can either come from url or the query with some glob
     if (   defined $search_distro

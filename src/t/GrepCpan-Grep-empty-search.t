@@ -40,6 +40,7 @@ my $empty_result = hash {
     field is_incomplete      => 0;
     field search_in_progress => 0;
     field page_count         => 1;
+    field is_too_busy        => 0;
     field match              => hash {
         field files   => 0;
         field distros => 0;

@@ -29,6 +29,7 @@ use File::Slurper      ();
 use IO::Handle         ();
 use IO::Select         ();
 use Fcntl              qw(:flock SEEK_END);
+use Errno              qw(EWOULDBLOCK);
 
 use FindBin;
 use utf8;
@@ -284,6 +285,7 @@ sub do_search ( $self, %opts ) {
     return {
         is_incomplete      => $cache->{is_incomplete}      || 0,
         search_in_progress => $cache->{search_in_progress} || 0,
+        is_too_busy        => $cache->{is_too_busy}        || 0,
         match              => $cache->{match},
         adjusted_request   => $cache->{adjusted_request} // {},
         results            => $output,
@@ -300,6 +302,7 @@ sub _no_search_result ( $self, $t0, $adjusted_request = {} ) {
     return {
         is_incomplete      => 0,
         search_in_progress => 0,
+        is_too_busy        => 0,
         match              => { files => 0, distros => 0 },
         adjusted_request   => $adjusted_request,
         results            => [],
@@ -316,9 +319,10 @@ sub _do_search ( $self, %opts ) {
     my ( $search, $flavor, $page, $search_distro, $search_file,
         $filetype, $caseinsensitive, $ignore_files )
         = (
-        $opts{search}, $opts{flavor}, $opts{page}, $opts{search_distro},
-        $opts{search_file}, $opts{filetype}, $opts{caseinsensitive},
-        $opts{ignore_files}
+        $opts{search},          $opts{flavor},
+        $opts{page},            $opts{search_distro},
+        $opts{search_file},     $opts{filetype},
+        $opts{caseinsensitive}, $opts{ignore_files}
         );
 
     $page //= 0;
@@ -326,8 +330,8 @@ sub _do_search ( $self, %opts ) {
 
     #
     my $cache
-        = $self->_get_match_cache( $search, $flavor, $search_distro, $filetype,
-        $caseinsensitive, $ignore_files );
+        = $self->_get_match_cache( $search, $flavor, $search_distro,
+        $filetype, $caseinsensitive, $ignore_files );
 
     my $is_a_known_distro
         = defined $search_distro
@@ -448,6 +452,7 @@ sub _parse_git_grep_output ( $matches, $cache ) {
 
         # git prints bytes: decode before cutting so no character is split
         $line = Encode::decode( 'UTF-8', $line );
+
         # cap long lines (minified js and the like)
         if ( length($line) > 250 ) {
             $line = substr( $line, 0, 250 ) . '...';
@@ -481,7 +486,7 @@ sub current_version($self) {
             '-',
             $grepcpan::VERSION,
             'cache' => $self->config()->{'cache'}->{'version'},
-            'cpan' =>
+            'cpan'  =>
                 eval { scalar $self->git->run(qw{rev-parse --short HEAD}) }
                 // '',
         );
@@ -657,20 +662,23 @@ sub _load_cache ( $self, $cache_file ) {
     return $data;
 }
 
-sub _parse_and_check_query_filetype ( $self, $query_filetype, $adjusted_request={} ) {
+sub _parse_and_check_query_filetype ( $self, $query_filetype,
+    $adjusted_request = {} )
+{
 
     return unless length $query_filetype;
 
     my $rules = $self->_parse_query_filetype($query_filetype);
 
-    my $r = $rules // [];
+    my $r     = $rules // [];
     my $value = join( ',', @$r );
     $query_filetype =~ s{\s+}{}g;
     if ( $query_filetype ne $value ) {
         $adjusted_request->{'qft'} = {
-            error => "Incorrect search filter: invalid characters - $query_filetype",
-            value  => $value,
-        }
+            error =>
+                "Incorrect search filter: invalid characters - $query_filetype",
+            value => $value,
+        };
     }
 
     return $rules;
@@ -691,22 +699,23 @@ sub _parse_query_filetype ( $self, $query_filetype ) {
     return \@filetypes;
 }
 
-sub _parse_and_check_ignore_files ( $self, $ignore_files, $adjusted_request={} ) {
+sub _parse_and_check_ignore_files ( $self, $ignore_files,
+    $adjusted_request = {} )
+{
 
     return unless length $ignore_files;
 
     my $rules = $self->_parse_ignore_files($ignore_files);
 
-    if ( ! $rules ) {
+    if ( !$rules ) {
         $adjusted_request->{'qifl'} = {
             error => "Incorrect ignore files: invalid characters.",
-            value  => $ignore_files, # not updated
-        }
+            value => $ignore_files,    # not updated
+        };
     }
 
     return $rules;
 }
-
 
 # convert a string of patterns (file to exclude) to a list of git rules to ignore the path
 # t/*, *.md, *.json, *.yaml, *.yml, *.conf, cpanfile, LICENSE, MANIFEST, INSTALL, Changes, Makefile.PL, Build.PL, Copying, *.SKIP, *.ini, README
@@ -777,7 +786,12 @@ sub _get_match_cache(
     }
 
     # filter on some type files distro + query filetype
-    if ( my $rules = $self->_parse_and_check_query_filetype($query_filetype, $adjusted_request) ) {
+    if (
+        my $rules = $self->_parse_and_check_query_filetype(
+            $query_filetype, $adjusted_request
+        )
+        )
+    {
         my $base_search   = $git_cmd[-1];
         my $is_first_rule = 1;
         foreach my $rule (@$rules) {
@@ -794,7 +808,12 @@ sub _get_match_cache(
         }
     }
 
-    if ( my $rules = $self->_parse_and_check_ignore_files($ignore_files, $adjusted_request) ) {
+    if (
+        my $rules = $self->_parse_and_check_ignore_files(
+            $ignore_files, $adjusted_request
+        )
+        )
+    {
         push @git_cmd, $rules->@*;
     }
 
@@ -824,6 +843,15 @@ sub _get_match_cache(
         $search_in_progress = 0;
     }
 
+    # every worker slot was taken: no search started, so no later request will
+    # answer better than this one, and nothing here is worth caching
+    my $too_busy
+        = !!( scalar @$list_files && $list_files->[0] eq TOO_BUSY_MARKER() );
+    if ($too_busy) {
+        @$list_files = ();
+        $search_in_progress = 0;
+    }
+
     # git answered nothing because it failed: keep its message, the run is over
     my $search_error = q{};
     if (    @$list_files
@@ -838,6 +866,7 @@ sub _get_match_cache(
         distros            => {},
         search             => $search,
         search_in_progress => $search_in_progress,
+        is_too_busy        => $too_busy,
     };
     $cache->{search_error} = $search_error if length $search_error;
     my $match_files = scalar @$list_files;
@@ -864,8 +893,13 @@ sub _get_match_cache(
     };
     $cache->{adjusted_request} = $adjusted_request;
 
-    # a failed run is not an answer: cache nothing, ask again next time
-    if ( !$search_in_progress && !length $search_error ) {
+    # neither a failed run nor a refused one is an answer: caching either would
+    # repeat it until the cache version changes, so only a search that ran is
+    # worth saving
+    if (   !$search_in_progress
+        && !length $search_error
+        && !$too_busy )
+    {
 
         # a cache the disk refuses is not a failed search either: the results
         # are already here, so answer them and let the log name the disk
@@ -964,6 +998,7 @@ sub run_git_cmd_limit ( $self, %opts ) {
             while ( my $line = readline($from_kid) ) {
                 chomp $line;
                 if ( $c == 1 && $line eq TOO_BUSY_MARKER() ) {
+                    push @lines, $line;    # the caller tells the user
                     last;
                 }
                 push @lines, $line;
@@ -1058,9 +1093,11 @@ sub run_git_cmd_limit ( $self, %opts ) {
                 # hold the lock until we exit: a reader that can take it
                 # instead knows we died and runs the search again. Best
                 # effort, because a filesystem without flock must not stop
-                # searches.
+                # searches, and a lock held for the moment by a reader's probe
+                # is not worth a line of log.
                 flock( $to_cache, LOCK_EX | LOCK_NB )
-                    or warn "Cannot lock $cache_file: $!";
+                    or warn "Cannot lock $cache_file: $!"
+                    unless $!{EWOULDBLOCK};
             }
         }
 
@@ -1114,7 +1151,7 @@ sub run_git_cmd_limit ( $self, %opts ) {
                 qq{\n};    # in case of the last line did not had a newline
             print {$to_cache} END_OF_FILE_MARKER() . qq{\n};
         }
-        print {$CW} END_OF_FILE_MARKER() . qq{\n}       if $can_write_to_pipe;
+        print {$CW} END_OF_FILE_MARKER() . qq{\n} if $can_write_to_pipe;
         say "-- Request finished by kid: $counter lines - "
             . join( ' ', 'git', @$cmd );
         exit $?;

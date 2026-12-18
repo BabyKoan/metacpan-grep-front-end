@@ -30,7 +30,8 @@ the API is not versionned yet, but if a number should be picked '0.0' will be th
 <ul>
 	<li><b>results:</b> array which contains all the matching informations</li>
 	<li><b>is_incomplete:</b> boolean which tell you if the request was truncated (after 2000 files), or if it contains all result from CPAN</li>
-	<li><b>search_in_progress:</b> boolean to tell you if you need to query it a little later, as the query might still be running in background</li>
+	<li><b>search_in_progress:</b> boolean to tell you if you need to query it a little later, as the query is still running in background</li>
+	<li><b>is_too_busy:</b> boolean which tell you that no search worker was free, so the search did not start and you can query again</li>
 	<li><b>time_elapsed:</b> time in seconds to render the request</li>
 	<li><b>is_a_known_distro:</b> boolean to tell you if the distro filter matches a known CPAN distribution</li>
 	<li><b>page_count:</b> how many pages of results the query has, counting the list the <b>p</b> parameter walks through</li>
@@ -102,6 +103,7 @@ and which lines are the one matching your query.</p>
   ],
   "is_incomplete": 0,
   "search_in_progress": 0,
+  "is_too_busy": 0,
   "time_elapsed": 0.016502,
   "is_a_known_distro": "",
   "match": {

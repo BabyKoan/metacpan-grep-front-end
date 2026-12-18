@@ -17,7 +17,7 @@ my $tt = Template->new(
 ) or die Template->error;
 
 sub render {
-    my ($in_progress) = @_;
+    my ($query) = @_;
     my $out = '';
     $tt->process(
         '_display.tt',
@@ -27,9 +27,9 @@ sub render {
             search     => 'foo',
             page       => 1,
             query      => {
-                search_in_progress => $in_progress,
-                match              => { distros => 2, files => 3 },
-                results            => [],
+                match   => { distros => 2, files => 3 },
+                results => [],
+                %$query,
             },
         },
         \$out
@@ -37,15 +37,25 @@ sub render {
     return $out;
 }
 
-my $running = render(1);
+my $running = render( { search_in_progress => 1 } );
 like $running,
     qr{<p class="gc-notice" role="status" data-search-in-progress>},
     'the in-progress notice asks for a refresh';
 like $running, qr{<span data-refresh-countdown aria-live="off">},
     'the countdown is not announced every second';
 
-my $done = render(0);
+my $done = render( {} );
 unlike $done, qr{data-search-in-progress},
     'a finished search does not refresh';
+
+# every worker slot is taken: no search is running, so nothing to wait for
+my $busy
+    = render( { is_too_busy => 1, match => { distros => 0, files => 0 } } );
+like $busy, qr{class="gc-notice"}, 'a busy server says so';
+like $busy, qr{did not start},     'and says the search did not start';
+unlike $busy, qr{data-search-in-progress},
+    'a busy server does not reload the page';
+unlike $busy, qr{search in progress}i,
+    'a busy server is not a running search';
 
 done_testing;

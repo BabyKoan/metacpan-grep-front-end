@@ -70,7 +70,8 @@ tools/                    # pre-commit.pl, check-design-system.pl, check-raw-col
 1. **Route** (`grepcpan.pm`) receives the query params `q`, `qd`, `qft`, `qci`, `qls`, `qifl`.
 2. **Sanitization** (`_sanitize_search`) strips newlines and NULs and keeps every other character.
 3. **Flavor detection** (`_get_git_grep_flavor`) picks `--fixed-string` or `-P` (PCRE).
-4. **Regex validation** (`_validate_pcre_pattern`) rejects invalid PCRE before grep runs.
+4. **Pattern errors** belong to git: it is the only judge of its own PCRE dialect, so a rejected
+   pattern comes back through the pipe (`GREP_ERROR_MARKER`) as an alert, never as an empty page.
 5. **Cache check** (`_get_match_cache`) looks for Sereal-encoded cache files.
 6. **Fork + grep** (`run_git_cmd_limit`) forks a child that runs `git grep -l`, streams results back
    through a pipe, and writes a raw cache file in the background.
@@ -92,6 +93,7 @@ tools/                    # pre-commit.pl, check-design-system.pl, check-raw-col
 - The cache key is the MD5 of the git command arguments.
 - `END_OF_FILE_MARKER` marks a finished background search; `TOO_BUSY_MARKER` means every worker
   slot is taken.
+- A run that failed (git exited above 1) is never cached: the next request asks git again.
 - Bump `grepcpan.cache.version` in `config.yml` to invalidate every cache.
 
 ## Configuration

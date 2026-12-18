@@ -55,8 +55,13 @@ var MetaCPANGrep = {
     var ignoreInput = document.getElementById('ignore-files-input');
     var checkbox = document.getElementById('ci-default-excludes');
     if (ignoreInput && checkbox) {
-      checkbox.checked = this.isDefaultIgnoreList(ignoreInput.value);
+      checkbox.checked = this.isDefaultIgnoreList(ignoreInput.value) || this.requestedDefaultExcludes();
     }
+  },
+
+  /* A recent-search link asks for the rules by name, so the field is empty. */
+  requestedDefaultExcludes: function() {
+    return /[?&]default-excludes=1(&|$)/.test(window.location.search);
   },
 
   isDefaultIgnoreList: function(currentValue) {

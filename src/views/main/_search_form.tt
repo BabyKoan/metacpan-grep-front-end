@@ -12,7 +12,7 @@
   </div>
   <div class="gc-search__options">
     <label class="gc-check"><input type="checkbox" name="perl-filter" id="ci-perl-filter"> Perl files only</label>
-    <label class="gc-check"><input type="checkbox" name="default-excludes" id="ci-default-excludes"> common exclude rules</label>
+    <label class="gc-check"><input type="checkbox" name="default-excludes" id="ci-default-excludes"<% default_excludes ? ' checked' : '' %>> common exclude rules</label>
     <label class="gc-check"><input type="checkbox" name="qci" id="ci-input"<% qci ? ' checked' : '' %>> case insensitive</label>
     <label class="gc-check"><input type="checkbox" name="qls" id="ls-input"<% qls ? ' checked' : '' %>> list distributions and files</label>
   </div>

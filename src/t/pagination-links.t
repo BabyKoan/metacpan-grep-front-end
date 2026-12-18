@@ -21,7 +21,7 @@ my $tt = Template->new(
 my $search = q{Mojo::Base "><svg onload=alert()>};
 
 sub render_pager {
-    my ($page, $page_count) = @_;
+    my ( $page, $page_count ) = @_;
 
     my $out = '';
     $tt->process(
@@ -44,18 +44,22 @@ sub render_pager {
 
     my @numbered = $out =~ m{<a href="/search\?[^"]*"[^>]*>(\d+)</a>}g;
     my ($previous)
-        = $out =~ m{<a href="/search\?[^"]*?p=(\d+)[^"]*"[^>]*aria-label="Previous pages"};
+        = $out
+        =~ m{<a href="/search\?[^"]*?p=(\d+)[^"]*"[^>]*aria-label="Previous pages"};
     my ($next)
-        = $out =~ m{<a href="/search\?[^"]*?p=(\d+)[^"]*"[^>]*aria-label="Next pages"};
-    my ($current) = $out =~ m{<a href="/search\?[^"]*"[^>]*aria-current="page"[^>]*>(\d+)</a>};
+        = $out
+        =~ m{<a href="/search\?[^"]*?p=(\d+)[^"]*"[^>]*aria-label="Next pages"};
+    my ($current)
+        = $out
+        =~ m{<a href="/search\?[^"]*"[^>]*aria-current="page"[^>]*>(\d+)</a>};
 
     return {
-        html        => $out,
-        numbered    => \@numbered,
-        previous    => $previous,
-        next        => $next,
-        current     => $current,
-        hrefs       => [ $out =~ m{href="(/search\?[^"]*)"}g ],
+        html     => $out,
+        numbered => \@numbered,
+        previous => $previous,
+        next     => $next,
+        current  => $current,
+        hrefs    => [ $out =~ m{href="(/search\?[^"]*)"}g ],
     };
 }
 
@@ -88,8 +92,8 @@ my @windows = (
 );
 
 for my $case (@windows) {
-    my ($page, $expected) = @$case;
-    my $pager = render_pager($page, 100);
+    my ( $page, $expected ) = @$case;
+    my $pager = render_pager( $page, 100 );
 
     is $pager->{numbered}, $expected,
         "page $page shows the window $expected->[0]-$expected->[-1]";
@@ -107,10 +111,14 @@ my @previous = (
 );
 
 for my $case (@previous) {
-    my ($page, $expected) = @$case;
-    is render_pager($page, 100)->{previous}, $expected,
+    my ( $page, $expected ) = @$case;
+    is render_pager( $page, 100 )->{previous}, $expected,
         "page $page « points at "
-        . (defined $expected ? "page $expected" : 'no page: it is the first window');
+        . (
+        defined $expected
+        ? "page $expected"
+        : 'no page: it is the first window'
+        );
 }
 
 # page_count is the last page: the window stops there and » is not a link.
@@ -118,9 +126,9 @@ for my $case (@previous) {
     my $pager = render_pager( 11, 13 );
 
     is $pager->{numbered}, [ 11, 12, 13 ], 'the window stops at page_count';
-    is $pager->{next},     undef,          '» is not a link on the last window';
+    is $pager->{next},     undef, '» is not a link on the last window';
 
-    is render_pager(11, 100)->{next}, 21, '» points at the next window';
+    is render_pager( 11, 100 )->{next}, 21, '» points at the next window';
 }
 
 done_testing;

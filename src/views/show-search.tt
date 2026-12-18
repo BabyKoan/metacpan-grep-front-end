@@ -43,7 +43,7 @@
 %>
   <div class="gc-result__file">
     <a href="<% link_to_distro | html %>&amp;f=<% match.file | uri | html %>" title="grep in this file"><% match.file | html %></a>
-    <a href="https://metacpan.org/release/<% item.distro | uri | html %>/source/<% match.file | url | html %>#L<% line | uri | html %>" title="view on metacpan">view on metacpan</a>
+    <a href="https://metacpan.org/release/<% item.distro | uri | html %>/source/<% match.file | uri | html %>#L<% line | uri | html %>" title="view on metacpan">view on metacpan</a>
   </div>
 <% FOREACH bl IN match.blocks %>
 <%

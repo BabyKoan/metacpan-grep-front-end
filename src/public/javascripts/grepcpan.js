@@ -33,14 +33,22 @@ function doGrepping() {
 
 /* Application namespace */
 var MetaCPANGrep = {
-  defaultIgnoreList: "*.PL, /t/*, ppport.h, META.*, /inc/*, /local/*, *.md, *.json, *.yaml, *.yml, *.conf, cpanfile*, LICENSE, MANIFEST*, INSTALL, Changes, Copying, *.SKIP, *.ini, README, *.xml, *.js, .git*",
+  /* The common exclude rules live in config.yml; the search form renders them
+   * into data-default-ignore-list, so the browser keeps no copy of its own. */
+  defaultIgnoreList: '',
   defaultFilterList: "*.pm, *.t",
+
+  readIgnoreListFromPage: function() {
+    var form = document.getElementById('search-form');
+    var list = form && form.dataset.defaultIgnoreList;
+    if (list) this.defaultIgnoreList = list;
+  },
 
   homepageSetup: function() {
     var qft = document.getElementById('qft');
     var ignoreInput = document.getElementById('ignore-files-input');
     if (qft) qft.value = this.defaultFilterList;
-    if (ignoreInput) ignoreInput.placeholder = this.defaultIgnoreList;
+    if (ignoreInput && this.defaultIgnoreList) ignoreInput.placeholder = this.defaultIgnoreList;
   },
 
   updateIgnoreListCheckbox: function() {
@@ -155,6 +163,7 @@ function setupAutoRefresh() {
 
 /* Initialize on DOM ready */
 document.addEventListener('DOMContentLoaded', function() {
+  MetaCPANGrep.readIgnoreListFromPage();
   if (document.querySelector('[data-homepage]')) MetaCPANGrep.homepageSetup();
 
   /* Event handlers live here, not in HTML attributes, so the CSP can forbid inline script */

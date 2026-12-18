@@ -892,6 +892,24 @@ sub massage_filepath ($line) {
     return ( $where, $distro, $shortpath );
 }
 
+# Is a grep still writing this cache file? Its writer locks the file for its
+# whole life, and the kernel drops that lock the moment the writer dies, so a
+# lock we can take ourselves proves the search is over without its marker.
+# The age of the file cannot: a killed search leaves a young file behind.
+sub _grep_is_running ( $self, $cache_file ) {
+
+    return 0 unless -e $cache_file;
+
+    # +< keeps the bytes: opening must not truncate a search we are reading
+    open( my $fh, '+<', $cache_file ) or return 1;
+
+    return 0 if flock( $fh, LOCK_EX | LOCK_NB );
+
+    # held by a live writer, or locking is refused here: either way we cannot
+    # prove the writer died, so leave the partial result alone
+    return 1;
+}
+
 sub run_git_cmd_limit ( $self, %opts ) {
 
     my $cache_file = $opts{cache_file};
@@ -911,13 +929,13 @@ sub run_git_cmd_limit ( $self, %opts ) {
         # latin-1 keeps the bytes git wrote; read_lines dies on error
         my @from_cache = File::Slurper::read_lines( $cache_file, 'latin-1' );
 
-        # without its end marker the search is still running, until the file
-        # outlives grep_search: the child's alarm has stopped it by then
-        my $age     = time() - ( ( stat($cache_file) )[9] // 0 );
-        my $max_age = $self->config->{timeout}->{grep_search} // 600;
+        # the marker is the writer's own word that the search is over
         return \@from_cache
-            if ( @from_cache && $from_cache[-1] eq END_OF_FILE_MARKER() )
-            || $age <= $max_age;
+            if @from_cache && $from_cache[-1] eq END_OF_FILE_MARKER();
+
+        # without the marker the search may still be running, or its writer
+        # may have died mid-write: only the lock on the file tells them apart
+        return \@from_cache if $self->_grep_is_running($cache_file);
 
         # an interrupted search: run it again, the child truncates the file
     }
@@ -1034,7 +1052,16 @@ sub run_git_cmd_limit ( $self, %opts ) {
                     warn "Cannot open cache file $cache_file: $!";
                     $to_cache = undef;
                 };
-            $to_cache->autoflush(1) if $to_cache;
+            if ($to_cache) {
+                $to_cache->autoflush(1);
+
+                # hold the lock until we exit: a reader that can take it
+                # instead knows we died and runs the search again. Best
+                # effort, because a filesystem without flock must not stop
+                # searches.
+                flock( $to_cache, LOCK_EX | LOCK_NB )
+                    or warn "Cannot lock $cache_file: $!";
+            }
         }
 
         $run = $self->git->command(@$cmd);

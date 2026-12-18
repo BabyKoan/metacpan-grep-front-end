@@ -9,6 +9,8 @@ use Git::Repository ();
 use File::Temp      ();
 use File::Path      ();
 use POSIX           ();
+use Fcntl           qw(:flock);
+use Time::HiRes     qw(sleep);
 
 my $git_bin = ( grep { -x $_ } qw{ /usr/bin/git /opt/homebrew/bin/git } )[0];
 skip_all("no git binary available") unless $git_bin;
@@ -55,12 +57,11 @@ my $cmd
 
 my $n = 0;
 
-sub search_with_raw_cache ( $content, $age ) {
-    my $cache_file = "$cache_dir/raw-" . ++$n . '.cache.raw';
-    write_file( $cache_file, $content );
-    my $mtime = time() - $age;
-    utime( $mtime, $mtime, $cache_file ) or die "utime: $!";
+sub new_raw_cache_file {
+    return "$cache_dir/raw-" . ++$n . '.cache.raw';
+}
 
+sub run_search_on ($cache_file) {
     return $grep->run_git_cmd_limit(
         cache_file       => $cache_file,
         cmd              => $cmd,
@@ -69,19 +70,55 @@ sub search_with_raw_cache ( $content, $age ) {
     );
 }
 
+# A raw cache written by nobody: the file is the only evidence we have of it.
+sub search_with_raw_cache ( $content, $age ) {
+    my $cache_file = new_raw_cache_file();
+    write_file( $cache_file, $content );
+    my $mtime = time() - $age;
+    utime( $mtime, $mtime, $cache_file ) or die "utime: $!";
+
+    return run_search_on($cache_file);
+}
+
+# fork a grep that opens its cache file, writes $content, locks the file and
+# stays alive: a search we know for a fact is still running
+sub writer_of ( $cache_file, $content, %options ) {
+    my $pid = fork();
+    die "cannot fork: $!" unless defined $pid;
+
+    if ( !$pid ) {
+        open( my $fh, '>', $cache_file ) or POSIX::_exit(1);
+        print {$fh} $content;
+        flock( $fh, LOCK_EX | LOCK_NB );
+        sleep $options{life};
+        POSIX::_exit(3);
+    }
+
+    # the kid has to create and lock the file before we query it
+    my $tries = 0;
+    sleep 0.02 while !-s $cache_file && ++$tries < 100;
+    sleep 0.05;    # let the flock land
+
+    return $pid;
+}
+
 # an age past grep_search, below the 20 and 30 minutes used before
 my $stale = 2 * $GREP_SEARCH;
 
-is search_with_raw_cache( '', 0 ), [],
-    'fresh empty file: the search is still running';
+# a live writer is a running search, whatever the age of its file says
+my $running = new_raw_cache_file();
+my $kid     = writer_of( $running, "distros/Z/Running/x.pm\n", life => 60 );
+is run_search_on($running), ['distros/Z/Running/x.pm'],
+    'live writer without the end marker: the partial result, no second search';
+kill( 'TERM', $kid );
+waitpid( $kid, 0 );
 
-is search_with_raw_cache( "distros/Z/Partial/x.pm\n", 0 ),
-    ['distros/Z/Partial/x.pm'],
-    'fresh file without the end marker: the partial result';
-
-is search_with_raw_cache( "distros/Z/Old/x.pm\n$EOF\n", 7200 ),
-    [ 'distros/Z/Old/x.pm', $EOF ],
-    'old file with the end marker: served from the cache';
+# a writer that died mid-write is not a running search, however young its file
+my $dead = new_raw_cache_file();
+my $gone = writer_of( $dead, "distros/Z/Dead/x.pm\n", life => 0 );
+waitpid( $gone, 0 );
+is run_search_on($dead), [ $match, $EOF ],
+    'writer gone without the end marker: the search runs again';
 
 is search_with_raw_cache( '', $stale ), [ $match, $EOF ],
     'stale empty file: the search runs again';
@@ -89,6 +126,18 @@ is search_with_raw_cache( '', $stale ), [ $match, $EOF ],
 is search_with_raw_cache( "distros/Z/Partial/x.pm\n", $stale ),
     [ $match, $EOF ],
     'stale file without the end marker: the search runs again';
+
+is search_with_raw_cache( "distros/Z/Old/x.pm\n$EOF\n", 7200 ),
+    [ 'distros/Z/Old/x.pm', $EOF ],
+    'old file with the end marker: served from the cache';
+
+# no writer at all, so no age to wait for
+is search_with_raw_cache( '', 0 ), [ $match, $EOF ],
+    'fresh empty file without a writer: the search runs again';
+
+is search_with_raw_cache( "distros/Z/Partial/x.pm\n", 0 ),
+    [ $match, $EOF ],
+    'fresh file without the end marker and without a writer: the search runs again';
 
 1 while waitpid( -1, POSIX::WNOHANG() ) > 0;
 

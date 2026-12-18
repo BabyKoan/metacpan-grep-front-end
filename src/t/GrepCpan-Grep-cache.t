@@ -144,14 +144,16 @@ $grep->{cache} = $cache_dir;
 # --- run_git_cmd_limit: a finished raw cache ---
 
 {
-    my $raw = "$cache_dir/test-read.cache.raw";
+    my $raw    = "$cache_dir/test-read.cache.raw";
+    my $marker = GrepCpan::Grep::END_OF_FILE_MARKER();
     open( my $fh, '>', $raw ) or die "Cannot write $raw: $!";
-    print {$fh} "distros/A/Acme/lib/A.pm\ndistros/B/Bar/lib/B.pm\n";
+    print {$fh}
+        "distros/A/Acme/lib/A.pm\ndistros/B/Bar/lib/B.pm\n$marker\n";
     close $fh;
 
     is $grep->run_git_cmd_limit( cache_file => $raw, cmd => ['grep'] ),
-        [ 'distros/A/Acme/lib/A.pm', 'distros/B/Bar/lib/B.pm' ],
-        'a raw cache file is read back one chomped line per entry';
+        [ 'distros/A/Acme/lib/A.pm', 'distros/B/Bar/lib/B.pm', $marker ],
+        'a finished raw cache is read back one chomped line per entry';
 }
 
 # --- cache_cleanup ---

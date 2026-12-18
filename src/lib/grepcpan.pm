@@ -9,7 +9,7 @@ use GrepCpan::Grep ();
 
 use GrepCpan::std;
 
-use URI::Escape qw(uri_escape_utf8 uri_unescape);
+use URI::Escape qw(uri_escape uri_escape_utf8 uri_unescape);
 use utf8;
 
 our $VERSION = '1.01';
@@ -58,6 +58,17 @@ my $COOKIE_LAST_SEARCH = $Config->{'cookie'}->{'history_name'}
 # The common exclude rules live here, in config.yml, and nowhere else: the
 # search form renders them for grepcpan.js, which holds no copy of its own.
 my $DEFAULT_IGNORE_FILES = $Config->{'default_ignore_files'};
+
+# The recent-searches cookie holds one "q=...&qd=..." entry per search, joined
+# by "||". Dancer2 unescapes the value on read and keeps only what comes before
+# the first "&", so the whole history is percent-escaped here and unescaped
+# again below: only [A-Za-z0-9] ever reaches the wire.
+my $HISTORY_SEPARATOR = q{||};
+my $HISTORY_SAFE      = q{^A-Za-z0-9};
+
+# A cookie over this is dropped by the browser without a sign, so the oldest
+# entries go first instead of the whole history.
+my $HISTORY_MAX_BYTES = 4096;
 
 ###
 ### regular routes
@@ -149,15 +160,17 @@ get '/search' => sub {
                 qifl => $i{'qifl'},
             }
         ),
-        nopagination => $nopagination,
-        show_sumup   => $show_sumup,
-        qft          => $i{'qft'} // '',
-        qd           => $i{'qd'}  // '',
-        qls          => $i{'qls'},
-        qci          => $qci,
-        qifl         => $i{'qifl'},
-        alert        => $alerts // {},
+        nopagination     => $nopagination,
+        show_sumup       => $show_sumup,
+        qft              => $i{'qft'} // '',
+        qd               => $i{'qd'}  // '',
+        qls              => $i{'qls'},
+        qci              => $qci,
+        qifl             => $i{'qifl'},
+        default_excludes => param('default-excludes') ? 1 : 0,
+        alert            => $alerts // {},
 
+        # rendered for grepcpan.js, which holds no copy of the exclude rules
         default_ignore_files => $DEFAULT_IGNORE_FILES,
     };
 };
@@ -204,11 +217,13 @@ sub _with_default_excludes ($qifl) {
 sub _update_history_cookie ($params)
 {    # and return the human version list in all cases...
 
-    my $separator = q{||};
+    my $raw = uri_unescape( cookie($COOKIE_LAST_SEARCH) // q{} );
 
-    my $value = Encode::decode( 'UTF-8', cookie($COOKIE_LAST_SEARCH) );
+    # FB_DEFAULT: a hand-made cookie with broken bytes must not 500 every
+    # search page until it expires.
+    my $value = Encode::decode( 'UTF-8', $raw, Encode::FB_DEFAULT );
 
-    my @last_searches = split( qr{\Q$separator\E}, $value // '' );
+    my @last_searches = split( qr{\Q$HISTORY_SEPARATOR\E}, $value );
 
     my $search = ref $params eq 'HASH' ? $params->{q} : $params;
 
@@ -228,25 +243,55 @@ sub _update_history_cookie ($params)
         unshift @last_searches, $entry;    # move it first
         @last_searches = splice( @last_searches, 0,
             $Config->{'cookie'}->{'history_size'} );
+        _trim_to_cookie_size( \@last_searches );
+
         cookie
-            $COOKIE_LAST_SEARCH =>
-            Encode::encode( 'UTF-8', join( $separator, @last_searches ) ),
-            expires   => "21 days",
-            http_only => 1,
-            same_site => 'Lax';
+            $COOKIE_LAST_SEARCH => _encode_history( \@last_searches ),
+            expires             => "21 days",
+            http_only           => 1,
+            same_site           => 'Lax';
     }
 
     # return structured data for the template
     return [ map { _parse_search_entry($_) } @last_searches ];
 }
 
+sub _encode_history ($entries) {
+    return uri_escape_utf8( join( $HISTORY_SEPARATOR, @{$entries} ),
+        $HISTORY_SAFE );
+}
+
+# Keep the newest entries that fit: an over-long cookie is dropped whole. The
+# size is measured with Dancer2's own escaping on top, since that is what the
+# browser actually receives.
+sub _trim_to_cookie_size ($entries) {
+    while ( @{$entries} > 1
+        && length( uri_escape( _encode_history($entries) ) )
+        > $HISTORY_MAX_BYTES )
+    {
+        pop @{$entries};
+    }
+    return;
+}
+
 sub _build_search_entry ($params) {
     my @parts;
-    for my $key (qw(q qd qft qci qls qifl)) {
+    for my $key (qw(q qd qft qci qls)) {
         my $val = $params->{$key};
         push @parts, "$key=" . uri_escape_utf8($val)
             if defined $val && length $val;
     }
+
+   # The default ignore list is 180+ characters, and it went into every entry.
+   # The flag replays it instead, and follows config.yml rather than freezing
+   # the rules into a 21-day-old link.
+    my $ignore = $params->{qifl};
+    if ( defined $ignore && length $ignore ) {
+        push @parts, $ignore eq $DEFAULT_IGNORE_FILES
+            ? 'default-excludes=1'
+            : 'qifl=' . uri_escape_utf8($ignore);
+    }
+
     return join( '&', @parts );
 }
 

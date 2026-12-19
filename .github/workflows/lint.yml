@@ -39,6 +39,16 @@ jobs:
           git ls-files 'src/lib/*.pm' 'src/t/*.t' 'src/bin/*.psgi' 'src/app.psgi' 'tools/*.pl' \
             | xargs perlcritic --profile .perlcriticrc --quiet
 
+  client-js:
+    name: Client script
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      # public/javascripts/ has no test runner; the script is its own, on the
+      # Node that ubuntu-latest already ships.
+      - name: The submit overlay and the 's' shortcut
+        run: node src/t/js/search-overlay.test.js
+
   design-system:
     name: Design system
     runs-on: ubuntu-latest

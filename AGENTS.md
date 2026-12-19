@@ -148,6 +148,9 @@ only. So a merge is a release: merge only what you would ship today.
 - **Tests**: `Test2::Bundle::Extended`, run by `prove`. Build fixtures with `File::Temp`; mock a git
   repository with `git init`, `git add`, `git commit`. Every bug fix carries a test that fails before
   the fix.
+- **Client script**: `src/public/javascripts/` is vanilla JS with no test runner. `src/t/js/` holds
+  plain Node scripts that check it against a stub page — `node src/t/js/search-overlay.test.js`, run
+  by the `client-js` job in `.github/workflows/lint.yml`.
 - **Commits**: Conventional Commits, `type(scope): summary` with a lowercase summary
   (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `build`, `style`, `revert`).
 - **Language**: every file, comment, commit message and pull request in English.

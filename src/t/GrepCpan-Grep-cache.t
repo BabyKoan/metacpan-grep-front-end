@@ -80,6 +80,28 @@ $grep->{cache} = $cache_dir;
     like $file, qr{\.cache$}, 'undef values in keys handled';
 }
 
+# --- a field boundary a search cannot cross ---
+
+{
+    # q=hel+o|Multi-Match in Foo-Bar and q=hel+o in Multi-Match|Foo-Bar hold the
+    # same text: joining the fields on '|' gives them the same key
+    my $narrow = $grep->_get_cache_file(
+        ['-P', 0, 'hel+o|Multi-Match', 'Foo-Bar', '', 0, '']
+    );
+    my $wide = $grep->_get_cache_file(
+        ['-P', 0, 'hel+o', 'Multi-Match|Foo-Bar', '', 0, '']
+    );
+    isnt $narrow, $wide, 'a pipe in the pattern is not a field boundary';
+
+    my $kept = $grep->_get_cache_file(
+        ['grep', '-l', '-e', 'a', '--', 'distros/']
+    );
+    my $moved = $grep->_get_cache_file(
+        ['grep', '-l', '-e', 'a|--', 'distros/']
+    );
+    isnt $kept, $moved, 'a pipe in a git argument keeps its own field';
+}
+
 # --- _save_cache / _load_cache ---
 
 {

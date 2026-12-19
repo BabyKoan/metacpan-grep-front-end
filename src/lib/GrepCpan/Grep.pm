@@ -107,9 +107,12 @@ sub _build_cache($self) {
 
     return $dir if -d $dir;
 
-    File::Path::make_path( $dir, { mode => oct(711), } )
-        or die "Failed to create $dir: $!";
-    die unless -d $dir;
+    File::Path::make_path( $dir, { mode => oct(711), } );
+
+    # make_path returns the directories it created, so an empty list only means
+    # another request for the same HEAD got here first: its absence is the only
+    # failure worth dying for
+    die "Failed to create $dir: $!" unless -d $dir;
 
     # cleanup after directory structure creation
     $self->cache_cleanup($dir);

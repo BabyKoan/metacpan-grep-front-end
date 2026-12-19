@@ -28,6 +28,7 @@ one (`../metacpan-cpan-extracted-lite`).
 ```bash
 make             # clones ../metacpan-cpan-extracted-lite if missing, then the dev server on :5010
 make test        # full test suite in Docker (clones the extract too)
+make test-local  # same suite on the host, searching the lite extract — no Docker needed
 make bash        # shell in the running container, then: prove -l -Ilib -r -v t
 ```
 

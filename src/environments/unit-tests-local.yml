@@ -1,0 +1,17 @@
+# Same as unit-tests.yml, for running the suite on the host instead of in Docker.
+# It searches the lite extract cloned next to this repository (AGENTS.md), so it
+# needs ../metacpan-cpan-extracted-lite — `make test-local` clones it.
+# CI and `make test` keep using unit-tests.yml and the full extract.
+
+logger: "console"
+log: "core"
+warnings: 1
+show_errors: 1
+startup_info: 1
+
+grepcpan:
+   nocache: 0
+   maxworkers: 2
+   gitrepo: '~APPDIR~/../../metacpan-cpan-extracted-lite'
+   cache:
+      directory: '~APPDIR~/var/tmp'

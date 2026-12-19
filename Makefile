@@ -1,5 +1,5 @@
 
-.PHONY: all up-dev up-prod up test test-setup t design-system
+.PHONY: all up-dev up-prod up test test-local test-setup t design-system
 
 APP_ENV ?= development
 DOCKER_ENV := $(if $(filter $(APP_ENV),test-setup),test,$(APP_ENV))
@@ -45,6 +45,12 @@ test-setup:
 
 test:
 	$(MAKE) up APP_ENV=test
+
+# Runs the suite on the host against $(CPAN_LITE) — a quick pass without Docker.
+# Four test files still hardcode /metacpan-cpan-extracted and fail here; `make test`
+# is the run that counts.
+test-local: cpan-lite
+	cd src && PLACK_ENV=unit-tests-local prove -l -Ilib -r t
 
 bash:
 	docker exec -it grep-container /bin/bash

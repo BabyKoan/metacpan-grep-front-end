@@ -214,8 +214,9 @@ sub _with_default_excludes ($qifl) {
         : $qifl;
 }
 
-# p is a page number or it is page 1: a non-numeric value would reach the pager
-# as a string and make its arithmetic warn, which is fatal with warnings: 1.
+# p is a page number or it is page 1: a non-numeric p makes the pager's
+# arithmetic warn (a 200 plus a warning in the log, as production's warnings: 0
+# gives) and shows page 1 with a broken window of page links.
 sub _page_param {
     my $page = param('p') || 1;
     return $page =~ m{\A(\d+)\z} ? $1 : 1;

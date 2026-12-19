@@ -11,11 +11,16 @@
  * Strategy: prevent default submit, show overlay, wait for paint
  * via requestAnimationFrame, then submit programmatically.
  */
-function doGrepping() {
+/* Hide the page and show the overlay while a search runs, and put them back. */
+function setGreppingOverlay(on) {
   var container = document.getElementById('firstcontainer');
   var overlay = document.getElementById('overlay');
-  if (container) container.style.display = 'none';
-  if (overlay) overlay.hidden = false;
+  if (container) container.style.display = on ? 'none' : '';
+  if (overlay) overlay.hidden = !on;
+}
+
+function doGrepping() {
+  setGreppingOverlay(true);
 
   /* Find the form and defer submission so the browser can paint first */
   var form = document.getElementById('search-form')
@@ -30,6 +35,13 @@ function doGrepping() {
   }
   return true; /* fallback: submit normally if form not found */
 }
+
+/* Back or forward returns this page as submit left it — overlay up, content
+ * hidden — because the browser restores a cached page exactly as it was. Undo
+ * that, or the user lands on a page that pretends to still be searching. */
+window.addEventListener('pageshow', function(e) {
+  if (e.persisted) setGreppingOverlay(false);
+});
 
 /* Application namespace */
 var MetaCPANGrep = {

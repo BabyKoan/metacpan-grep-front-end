@@ -33,6 +33,7 @@ the API is not versionned yet, but if a number should be picked '0.0' will be th
 	<li><b>search_in_progress:</b> boolean to tell you if you need to query it a little later, as the query might still be running in background</li>
 	<li><b>time_elapsed:</b> time in seconds to render the request</li>
 	<li><b>is_a_known_distro:</b> boolean to tell you if the distro filter matches a known CPAN distribution</li>
+	<li><b>page_count:</b> how many pages of results the query has, counting the list the <b>p</b> parameter walks through</li>
 	<li><b>match:</b> quick sumup metrics for your query</li>
 </ul>
 

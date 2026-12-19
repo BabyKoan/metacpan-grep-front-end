@@ -39,6 +39,7 @@ my $grep = GrepCpan::Grep->new( config => $config );
 my $empty_result = hash {
     field is_incomplete      => 0;
     field search_in_progress => 0;
+    field page_count         => 1;
     field match              => hash {
         field files   => 0;
         field distros => 0;

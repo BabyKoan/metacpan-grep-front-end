@@ -139,6 +139,28 @@ is search_with_raw_cache( "distros/Z/Partial/x.pm\n", 0 ),
     [ $match, $EOF ],
     'fresh file without the end marker and without a writer: the search runs again';
 
+# Two cases where the lock tells us nothing, because the file cannot be opened
+# for writing at all: only its age can end them. A fresh one may still have a
+# live writer, an old one cannot — its writer stopped itself long ago.
+# The kid that cannot write its cache says so and answers anyway (pinned in
+# t/GrepCpan-Grep-fork-pipe.t). Here we only ask what the reader decided, so
+# that log line stays out of the plan.
+sub unwritable_cache ($age) {
+    my $cache_file = new_raw_cache_file();
+    write_file( $cache_file, "distros/Z/Partial/x.pm\n" );
+    chmod 0444, $cache_file or die "chmod: $!";
+    my $mtime = time() - $age;
+    utime( $mtime, $mtime, $cache_file ) or die "utime: $!";
+
+    local $SIG{__WARN__} = sub { };
+    return run_search_on($cache_file);
+}
+
+is unwritable_cache(0), ["distros/Z/Partial/x.pm"],
+    'unwritable fresh file: still taken for a running search';
+is unwritable_cache($stale), [ $match, $EOF ],
+    'unwritable file older than grep_search: the search runs again';
+
 1 while waitpid( -1, POSIX::WNOHANG() ) > 0;
 
 done_testing;

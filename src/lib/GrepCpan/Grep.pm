@@ -934,6 +934,15 @@ sub _grep_is_running ( $self, $cache_file ) {
 
     return 0 unless -e $cache_file;
 
+    # The writer stops itself after grep_search seconds, so past that age no
+    # lock can be held by a live one. This is the bound for the two cases the
+    # probe below cannot answer — a file we cannot open for writing, and a
+    # filesystem where flock is refused — which would else look like a search
+    # that never ends.
+    my $age     = time() - ( ( stat($cache_file) )[9] // 0 );
+    my $max_age = $self->config->{timeout}->{grep_search} // 600;
+    return 0 if $age > $max_age;
+
     # +< keeps the bytes: opening must not truncate a search we are reading
     open( my $fh, '+<', $cache_file ) or return 1;
 

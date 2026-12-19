@@ -103,8 +103,6 @@ sub _build_cache($self) {
     my $dir
         = $self->_current_cache_version_directory() . '/HEAD-' . $self->HEAD;
 
-    $dir = $self->massage_path($dir);
-
     return $dir if -d $dir;
 
     File::Path::make_path( $dir, { mode => oct(711), } );
@@ -122,8 +120,12 @@ sub _build_cache($self) {
 
 sub _current_cache_version_directory($self) {
 
-    return ( $self->config()->{'cache'}->{'directory'} ) . '/'
-        . ( $self->config()->{'cache'}->{'version'} || 0 );
+    # the config may hold a ~APPDIR~-relative path: only the resolved one
+    # is a directory this process can open
+    return $self->massage_path(
+          ( $self->config()->{'cache'}->{'directory'} // '' ) . '/'
+        . ( $self->config()->{'cache'}->{'version'} || 0 )
+    );
 }
 
 sub _build_root($self) {
@@ -138,9 +140,11 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
 
     return unless $current_cachedir;
 
-    my @path = split qr{/}, $current_cachedir;
+    my $cache_root
+        = $self->massage_path( $self->config()->{'cache'}->{'directory'}
+            // '' );
 
-    if ( my $cache_root = $self->config()->{'cache'}->{'directory'} ) {
+    if ($cache_root) {
 
         # purge old cache versions
         if ( opendir( my $tmp_dh, $cache_root ) ) {

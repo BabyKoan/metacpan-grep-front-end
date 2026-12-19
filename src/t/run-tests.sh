@@ -23,4 +23,4 @@ cd /metacpan-grep-front-end
 
 export TABLE_TERM_SIZE=120
 
-prove -l -Ilib -r -v t
+prove -l -Ilib -It/lib -r -v t

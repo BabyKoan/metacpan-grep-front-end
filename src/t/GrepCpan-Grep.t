@@ -6,6 +6,7 @@ use Test2::Tools::Explain;
 use Test2::Plugin::NoWarnings;
 
 use GrepCpan::Grep;
+use Test::Grep::Repo qw( git_bin test_repo );
 
 my $test_methods = {
     config                => D(),
@@ -20,8 +21,11 @@ my $test_methods = {
     HEAD                  => D(),    #qr{^[0-9a-f]+$},
 };
 
+my $git = git_bin();
+skip_all 'no git binary available' unless defined $git;
+
 my $config = {
-    'binaries' => { 'git' => '/home/atoomic/bin/git' },
+    'binaries' => { 'git' => $git },
     'cache'    => {
         'directory' => '~APPDIR~/var/tmp',
         'version'   => '1.03'
@@ -31,7 +35,7 @@ my $config = {
         'history_size' => '20'
     },
     'demo'    => '0',
-    'gitrepo' => '/metacpan-cpan-extracted',
+    'gitrepo' => test_repo(),
     'limit'   => {
         'distros_per_page'      => '30',
         'files_git_run_bg'      => '2000',

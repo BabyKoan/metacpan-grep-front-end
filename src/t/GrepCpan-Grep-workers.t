@@ -9,6 +9,7 @@ use Test2::Tools::Explain;
 use Test2::Plugin::NoWarnings;
 
 use GrepCpan::Grep;
+use Test::Grep::Repo qw( test_repo );
 
 use File::Temp ();
 
@@ -18,7 +19,7 @@ ok -d $tmpdir, "using tmp directory: $tmpdir";
 
 my $config = {
     'maxworkers' => '2',
-    'gitrepo'    => '/metacpan-cpan-extracted',
+    'gitrepo'    => test_repo(),
     'cache'      => {
         'directory' => $tmpdir,
         'version'   => "0.$$"

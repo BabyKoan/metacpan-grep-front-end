@@ -7,9 +7,11 @@ use Test2::Plugin::NoWarnings;
 use File::Temp ();
 
 use GrepCpan::Grep;
+use Test::Grep::Repo qw( need_cpan_extract );
 
 # The distro placeholder 'in distro like ^App-.*' reaches git as a glob and
 # the page keeps the distros it names: a run against the extracted CPAN.
+my $extract = need_cpan_extract();
 
 my $tmp = File::Temp->newdir( "grep-XXXXXX", DIR => q[/tmp], UNLINK => 1 );
 
@@ -18,7 +20,7 @@ $grepcpan::VERSION = "0.01";
 my $config = {
     'binaries' => { 'git'       => '/usr/bin/git' },
     'cache'    => { 'directory' => $tmp->dirname, 'version' => "0.$$" },
-    'gitrepo'  => '/metacpan-cpan-extracted',
+    'gitrepo'  => $extract,
     'limit'    => {
         'distros_per_page'      => '30',
         'files_git_run_bg'      => '2000',

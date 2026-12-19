@@ -6,7 +6,8 @@ use Test2::Tools::Explain;
 use Test2::Plugin::NoWarnings;
 
 use GrepCpan::Grep;
-use File::Temp ();
+use Test::Grep::Repo  qw( test_repo );
+use File::Temp        ();
 use File::Path ();
 use Digest::MD5 qw(md5_hex);
 
@@ -25,7 +26,7 @@ my $config = {
         'directory' => $tmpdir,
         'version'   => '1.03'
     },
-    'gitrepo'    => '/metacpan-cpan-extracted',
+    'gitrepo'    => test_repo(),
     'maxworkers' => '1',
     'nocache'    => '0',
     'limit'      => {

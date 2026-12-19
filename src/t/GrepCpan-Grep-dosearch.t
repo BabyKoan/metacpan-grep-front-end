@@ -18,8 +18,11 @@ use Test2::Plugin::NoWarnings;
 
 use GrepCpan::Grep;
 use List::MoreUtils qw{natatime};
+use Test::Grep::Repo qw{ git_bin need_cpan_extract };
 
 use File::Temp ();
+
+my $extract = need_cpan_extract();
 
 my $tmp    = File::Temp->newdir( "grep-XXXXXX", DIR => q[/tmp], UNLINK => 1 );
 my $tmpdir = $tmp->dirname;
@@ -27,17 +30,8 @@ ok -d $tmpdir, "using tmp directory: $tmpdir";
 
 $grepcpan::VERSION = "0.01";
 
-my $git;
-
-foreach my $c (
-    qw{ /opt/homebrew/bin/git /usr/local/cpanel/3rdparty/bin/git /usr/bin/git }
-    )
-{
-    next unless -x $c;
-    $git = $c;
-}
-
-die "missing git binary" unless length $git;
+my $git = git_bin();
+skip_all 'no git binary available' unless defined $git;
 
 ### probably move to a test helper somewhere
 my $config = {
@@ -51,7 +45,7 @@ my $config = {
         'history_size' => '20'
     },
     'demo'    => '0',
-    'gitrepo' => '/metacpan-cpan-extracted',
+    'gitrepo' => $extract,
     'limit'   => {
         'distros_per_page'      => '30',
         'files_git_run_bg'      => '2000',

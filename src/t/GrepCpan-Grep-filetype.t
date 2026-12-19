@@ -8,6 +8,7 @@ use Test2::Plugin::NoWarnings;
 use FindBin;
 
 use GrepCpan::Grep;
+use Test::Grep::Repo qw( test_repo );
 
 my $config = {
     'binaries' => { 'git' => '/usr/bin/git' },
@@ -15,7 +16,7 @@ my $config = {
         'directory' => '/tmp/grep-test-filetype',
         'version'   => '0.01'
     },
-    'gitrepo'    => '/metacpan-cpan-extracted',
+    'gitrepo'    => test_repo(),
     'maxworkers' => '1',
     'nocache'    => '1',
     'limit'      => {

@@ -32,9 +32,9 @@ make test-local  # same suite on the host, searching the lite extract — no Doc
 make bash        # shell in the running container, then: prove -l -Ilib -r -v t
 ```
 
-The app runs on port 3000 inside Docker, mapped to `${HOST_PORT:-8088}` on the host. A template-only
-test such as `src/t/last-search-xss.t` also runs outside Docker with `prove src/t/<file>.t` when
-`Template` and `Test2::Suite` are installed.
+The app runs on port 3000 inside Docker, mapped to `${HOST_PORT:-8088}` on the host. The suite also
+runs outside Docker against the lite extract: `make test-local`, or one file with
+`cd src && prove -l -Ilib -It/lib t/<file>.t` when the dependencies in `cpanfile` are installed.
 
 ## Architecture
 
@@ -147,7 +147,9 @@ only. So a merge is a release: merge only what you would ship today.
   telemetry off); run it on a changed page of the local site too.
 - **PR titles**: CI checks the title against Conventional Commits (lowercase subject).
 - **Tests**: `Test2::Bundle::Extended`, run by `prove`. Build fixtures with `File::Temp`; mock a git
-  repository with `git init`, `git add`, `git commit`. Every bug fix carries a test that fails before
+  repository with `git init`, `git add`, `git commit`. A test that needs an extracted CPAN or a git
+  binary takes them from `Test::Grep::Repo` (`src/t/lib`), never from a hardcoded path;
+  `GREPCPAN_TEST_REPO` points it at another extract. Every bug fix carries a test that fails before
   the fix.
 - **Commits**: Conventional Commits, `type(scope): summary` with a lowercase summary
   (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `perf`, `build`, `style`, `revert`).

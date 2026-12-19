@@ -47,10 +47,9 @@ test:
 	$(MAKE) up APP_ENV=test
 
 # Runs the suite on the host against $(CPAN_LITE) — a quick pass without Docker.
-# Four test files still hardcode /metacpan-cpan-extracted and fail here; `make test`
-# is the run that counts.
+# `make test` in the container is the run that counts.
 test-local: cpan-lite
-	cd src && PLACK_ENV=unit-tests-local prove -l -Ilib -r t
+	cd src && PLACK_ENV=unit-tests-local prove -l -Ilib -It/lib -r t
 
 bash:
 	docker exec -it grep-container /bin/bash

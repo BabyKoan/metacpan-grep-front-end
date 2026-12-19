@@ -38,6 +38,9 @@ use Encode      ();
 use constant END_OF_FILE_MARKER => qq{##______END_OF_FILE_MARKER______##};
 use constant TOO_BUSY_MARKER    => qq{##______TOO_BUSY_MARKER______##};
 
+# a git command that did not exit cleanly: not a result, so nothing is cached
+use constant GREP_FAILED_MARKER => qq{##______GREP_FAILED_MARKER______##};
+
 use constant CACHE_IS_ENABLED => 1;
 
 sub _build_git($self) {
@@ -811,6 +814,15 @@ sub _get_match_cache(
         $search_in_progress = 0;
     }
 
+    # git failed: the child left no cache, and the page has to say why rather
+    # than show an empty result set the user cannot tell apart from a real one
+    my $grep_failed = 0;
+
+    if ( scalar @$list_files && $list_files->[-1] eq GREP_FAILED_MARKER() ) {
+        pop @$list_files;
+        ( $grep_failed, $search_in_progress ) = ( 1, 0 );
+    }
+
     my $cache = {
         distros            => {},
         search             => $search,
@@ -838,9 +850,17 @@ sub _get_match_cache(
         files   => $match_files,
         distros => scalar keys $cache->{distros}->%*,
     };
+    if ($grep_failed) {
+        $adjusted_request->{q} = {
+            error =>
+                'The search did not run. If the query is a regular expression, it may use a syntax git does not support.',
+            value => $search,
+        };
+    }
     $cache->{adjusted_request} = $adjusted_request;
 
-    if ( !$search_in_progress ) {
+    # a failed search is cached by nobody, so the next request runs it again
+    if ( !$search_in_progress && !$grep_failed ) {
 
         $self->_save_cache( $request_cache_file, $cache );
         $self->_save_cache( $cache_file,         $cache );
@@ -1007,6 +1027,26 @@ sub run_git_cmd_limit ( $self, %opts ) {
             last if ++$counter > $limit_bg_process;
         }
         $run->close;
+
+        # close() returns true even when git exited 128, so the exit status is
+        # the only proof that what came out of the command is an answer
+        my ( $exit, $signal ) = ( $run->exit, $run->signal );
+
+        if ( $exit || $signal ) {
+
+            # what reached the pipe is a truncated search, and a search kept in
+            # the cache is kept for the whole life of this HEAD
+            close($to_cache) if $to_cache;
+            unlink $cache_file if $cache_file;
+            print {$CW} GREP_FAILED_MARKER() . qq{\n} if $can_write_to_pipe;
+            say '-- Request failed by kid: exit '
+                . ( $exit   // '?' )
+                . ' signal '
+                . ( $signal // 0 )
+                . ' - ' . join( ' ', 'git', @$cmd );
+            exit 1;
+        }
+
         if ($cache_file) {
             print {$to_cache}
                 qq{\n};    # in case of the last line did not had a newline

@@ -156,8 +156,6 @@ get '/search' => sub {
 
 ### API routes
 get '/api/search' => sub {
-    _set_cache_headers_for('apisearch');
-
     my $q            = param('q');
     my $filetype     = param('qft');
     my $qdistro      = param('qd');
@@ -175,6 +173,16 @@ get '/api/search' => sub {
         caseinsensitive => $qci,
         ignore_files    => $ignore_files,
     );
+
+    # An unfinished search tells its client to ask again later. Handing that
+    # answer to a browser or a CDN for an hour would let the cache reply to the
+    # retry with the same unfinished search.
+    if ( $query->{search_in_progress} ) {
+        response_header 'Cache-Control' => 'no-store';
+    }
+    else {
+        _set_cache_headers_for('apisearch');
+    }
 
     content_type 'application/json';
     return to_json $query;

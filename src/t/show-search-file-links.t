@@ -56,19 +56,22 @@ $tt->process(
     \$out,
 ) or die $tt->error;
 
-my ($source_link) = $out =~ m{href="(https://metacpan\.org/release/[^"]*/source/[^"]*)"};
+my ($source_link)
+    = $out =~ m{href="(https://metacpan\.org/release/[^"]*/source/[^"]*)"};
 ok $source_link, 'the view links to the file on metacpan.org';
 
-( my $link = $source_link ) =~ s{&amp;}{&}g;    # what the browser puts on the wire
+( my $link = $source_link )
+    =~ s{&amp;}{&}g;    # what the browser puts on the wire
 
-unlike $link, qr{&x=1},   'the file name cannot add a parameter to the link';
-like   $link, qr{%26x%3D1}, 'the reserved characters are percent-encoded';
+unlike $link, qr{&x=1}, 'the file name cannot add a parameter to the link';
+like $link,   qr{%26x%3D1}, 'the reserved characters are percent-encoded';
 
 # The in-site link has to come back with the same file it left with.
 my ($file_link) = $out =~ m{href="(/search\?[^"]*?&amp;f=[^"]*)"};
 ok $file_link, 'the view links back to a grep of this file';
 
 my ($f) = $file_link =~ m{&amp;f=([^&]*)};
-is URI::Escape::uri_unescape($f), $file, 'the link comes back with the same file name';
+is URI::Escape::uri_unescape($f), $file,
+    'the link comes back with the same file name';
 
 done_testing;

@@ -10,10 +10,13 @@ use GrepCpan::Grep;
 # get_list_of_files_to_search only read this table.
 my $config = {
     'binaries' => { 'git' => '/usr/bin/git' },
-    'cache'    => { 'directory' => '/tmp/grepcpan-test-pagecount', 'version' => '0.01' },
-    'gitrepo'  => '/nonexistent',
-    'nocache'  => 1,
-    'limit'    => {
+    'cache'    => {
+        'directory' => '/tmp/grepcpan-test-pagecount',
+        'version'   => '0.01'
+    },
+    'gitrepo' => '/nonexistent',
+    'nocache' => 1,
+    'limit'   => {
         'distros_per_page'      => 3,
         'files_git_run_bg'      => 2000,
         'files_per_search'      => 60,
@@ -33,19 +36,19 @@ sub make_cache {
                 my $files = $distros{$_};
                 $_ => {
                     prefix => "distros/$_",
-                    files  => [ map { "lib/His/Part$_.pm" } 1 .. $files ],
+                    files  => [ map {"lib/His/Part$_.pm"} 1 .. $files ],
                 };
             } keys %distros
         },
     };
 }
 
-my $seven = make_cache( map { ("Distro$_" => 1) } 1 .. 7 );
+my $seven = make_cache( map { ( "Distro$_" => 1 ) } 1 .. 7 );
 
 is $grep->_page_count( $seven, undef, 0, undef ), 3,
     'seven distros, three per page: three pages';
 
-my $six = make_cache( map { ("Distro$_" => 1) } 1 .. 6 );
+my $six = make_cache( map { ( "Distro$_" => 1 ) } 1 .. 6 );
 
 is $grep->_page_count( $six, undef, 0, undef ), 2,
     'a list that fills its pages exactly does not add an empty page';
@@ -74,15 +77,15 @@ is $grep->_page_count( $glob, 'Mojo*', 0, undef ), 1,
 # The MetaCPAN spelling of a distro is the cached name: '::' reads as '-', a
 # leading '^' is dropped, and '.*' is the regex spelling of '*'.
 my @spellings = (
-    [ 'Acme::Foo'      => 'Acme-Foo' ],
-    [ '^Acme::Foo'     => 'Acme-Foo' ],
-    [ 'Acme.*'         => 'Acme*' ],
-    [ 'Acme-Foo'       => 'Acme-Foo' ],
+    [ 'Acme::Foo'       => 'Acme-Foo' ],
+    [ '^Acme::Foo'      => 'Acme-Foo' ],
+    [ 'Acme.*'          => 'Acme*' ],
+    [ 'Acme-Foo'        => 'Acme-Foo' ],
     [ 'Mojo::Base::IOL' => 'Mojo-Base-IOL' ],
 );
 
 for my $spelling (@spellings) {
-    my ($raw, $expected) = @$spelling;
+    my ( $raw, $expected ) = @$spelling;
     is GrepCpan::Grep::_normalize_distro_filter($raw), $expected,
         "'$raw' is the distro '$expected'";
 }
@@ -96,8 +99,9 @@ is GrepCpan::Grep::_normalize_distro_filter(undef), undef,
     my $distro = GrepCpan::Grep::_normalize_distro_filter('Acme::Foo');
 
     my @sizes = map {
-        scalar $grep->get_list_of_files_to_search( $big, 'test', $_, $distro, undef, undef )->@*
-        } 0 .. 2;
+        scalar $grep->get_list_of_files_to_search( $big, 'test', $_, $distro,
+            undef, undef )->@*
+    } 0 .. 2;
 
     is \@sizes, [ 3, 3, 1 ],
         'a ::-spelled distro shows every page of its files, not one candidate';

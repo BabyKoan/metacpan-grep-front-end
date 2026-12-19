@@ -78,5 +78,7 @@ grepcpan:
       git: '/home/atoomic/bin/git'
    cache:
       directory: '~APPDIR~/var/tmp'
-      version: '2.11'
+      # 2.12: cache keys carry a length prefix per field, so every 2.11 entry
+      # is unreachable and this version directory gets purged
+      version: '2.12'
 

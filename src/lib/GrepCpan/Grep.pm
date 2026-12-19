@@ -610,10 +610,18 @@ sub _get_cache_file ( $self, $keys, $type = undef ) {
     $type //= q[search-ls];
     $type .= '-';
 
+    # each field is preceded by its length: a search may hold '|', and joining
+    # on it lets the text of one field move into the next one and keep the key,
+    # so one search would be answered from another search's cache
+    my $key = join q{}, map {
+        my $field = defined $_ ? $_ : '';
+        length($field) . q{:} . $field
+    } $keys->@*;
+
     my $cache_file
         = ( $self->cache() // '' ) . '/'
         . $type
-        . md5_hex( join( q{|}, map { defined $_ ? $_ : '' } @$keys ) )
+        . md5_hex($key)
         . '.cache';
 
     return $cache_file;

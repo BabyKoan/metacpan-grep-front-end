@@ -27,7 +27,7 @@ my $config = {
     'gitrepo'    => '/does-not-exist',
     'maxworkers' => '1',
     'nocache'    => '0',
-    'limit' => {
+    'limit'      => {
         'distros_per_page'      => '30',
         'files_git_run_bg'      => '2000',
         'files_per_search'      => '60',
@@ -53,14 +53,13 @@ sub make_dir ($path) {
     return $path;
 }
 
-my $cache_root = "$appdir/var/tmp";
-my $current    = "$cache_root/$version/HEAD-fedcba9";
-my $old_head   = "$cache_root/$version/HEAD-deadbeef";
-my $old_version
-    = "$cache_root/1.00/HEAD-cafebabe";
-my $foreign = "$cache_root/not-a-version-directory";
+my $cache_root  = "$appdir/var/tmp";
+my $current     = "$cache_root/$version/HEAD-fedcba9";
+my $old_head    = "$cache_root/$version/HEAD-deadbeef";
+my $old_version = "$cache_root/1.00/HEAD-cafebabe";
+my $foreign     = "$cache_root/not-a-version-directory";
 
-make_dir($_) for ($current, $old_head, $old_version, $foreign);
+make_dir($_) for ( $current, $old_head, $old_version, $foreign );
 
 $grep->cache_cleanup($current);
 

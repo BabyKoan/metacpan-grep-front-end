@@ -111,7 +111,7 @@ get '/search' => sub {
     );
 
     my $qci  = param('qci');                                # case insensitive
-    my $page = param('p') || 1;
+    my $page = _page_param();
     my $file = param('f');
 
     my $query = $grep->do_search(
@@ -183,7 +183,7 @@ get '/api/search' => sub {
     my $filetype     = param('qft');
     my $qdistro      = param('qd');
     my $qci          = param('qci');      # case insensitive
-    my $page         = param('p') || 1;
+    my $page         = _page_param();
     my $file         = param('f');
     my $ignore_files = _with_default_excludes( param('qifl') );
 
@@ -212,6 +212,13 @@ sub _with_default_excludes ($qifl) {
     return param('default-excludes')
         ? $DEFAULT_IGNORE_FILES
         : $qifl;
+}
+
+# p is a page number or it is page 1: a non-numeric value would reach the pager
+# as a string and make its arithmetic warn, which is fatal with warnings: 1.
+sub _page_param {
+    my $page = param('p') || 1;
+    return $page =~ m{\A(\d+)\z} ? $1 : 1;
 }
 
 sub _update_history_cookie ($params)

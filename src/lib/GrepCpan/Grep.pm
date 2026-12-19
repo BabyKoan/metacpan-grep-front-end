@@ -131,11 +131,15 @@ sub _build_root($self) {
     return $FindBin::Bin . '/';
 }
 
+# Remove the cache directories this program created and no longer uses. The
+# cache root is a shared path (/var/tmp in production), so a directory is ours
+# only when _build_cache named it: "<version>" under the root, "HEAD-<sha>"
+# under a version. remove_tree would take the whole tree of anything else.
 sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
 
     return unless $current_cachedir;
 
-    my @path = split qr{/}, $current_cachedir;
+    my $version = $self->config()->{'cache'}->{'version'} || 0;
 
     if ( my $cache_root = $self->config()->{'cache'}->{'directory'} ) {
 
@@ -143,15 +147,12 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
         if ( opendir( my $tmp_dh, $cache_root ) ) {
             foreach my $dir ( readdir($tmp_dh) ) {
                 next if $dir eq '.' || $dir eq '..';
+                next if $dir eq $version;
+                next unless $dir =~ m{\A\d+(?:\.\d+)*\z};
                 my $fdir = $cache_root . '/' . $dir;
-                next
-                    if $dir eq
-                    ( $self->config()->{'cache'}->{'version'} || 0 );
                 next if -l $fdir;
                 next unless -d $fdir;
-                next unless length $fdir > 5;
 
-         # kind of dangerous but should be ok, we are controlling these values
                 File::Path::remove_tree( $fdir, { safe => 1 } )
                     or warn "Failed to remove $fdir: $!";
             }
@@ -164,12 +165,12 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
         if ( opendir( my $tmp_dh, $version_cache ) ) {
             foreach my $dir ( readdir($tmp_dh) ) {
                 next if $dir eq '.' || $dir eq '..';
+                next unless $dir =~ m{\AHEAD-};
                 my $fdir = $version_cache . '/' . $dir;
                 next if -l $fdir;
                 next unless -d $fdir;
                 next if $fdir eq $current_cachedir;
 
-                # purge old cache, in the same weird fashion
                 File::Path::remove_tree( $fdir, { safe => 1 } )
                     or warn "Failed to remove $fdir: $!";
             }

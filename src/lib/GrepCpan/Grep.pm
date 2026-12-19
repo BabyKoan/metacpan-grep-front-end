@@ -816,7 +816,9 @@ sub _get_match_cache(
         search             => $search,
         search_in_progress => $search_in_progress
     };
-    my $match_files = scalar @$list_files;
+    # a raw cache pads its end marker with an empty line: that is not a match
+    my $match_files = 0 + grep {length} @$list_files;
+
     $cache->{is_incomplete} = 1 if $match_files >= $raw_limit;
 
     my $last_distro;

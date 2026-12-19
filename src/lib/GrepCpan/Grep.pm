@@ -16,10 +16,12 @@ grepcpan@grep.cpan.me [~/minicpan_grep.git]# time git grep -C15 -n xyz HEAD | he
 
 =cut
 
+# 'cache' and 'HEAD' are deliberately not plain attributes: the extracted index
+# moves every day and a worker lives longer than that. See HEAD() and cache().
 use Simple::Accessor qw{
-    config git cache distros_per_page search_context
+    config git distros_per_page search_context
     search_context_file search_context_distro
-    git_binary root HEAD
+    git_binary root
 };
 
 use POSIX              qw{:sys_wait_h setsid};
@@ -39,6 +41,9 @@ use constant END_OF_FILE_MARKER => qq{##______END_OF_FILE_MARKER______##};
 use constant TOO_BUSY_MARKER    => qq{##______TOO_BUSY_MARKER______##};
 
 use constant CACHE_IS_ENABLED => 1;
+
+# how long a worker may keep answering from the revision it first read
+use constant HEAD_REFRESH => 300;
 
 sub _build_git($self) {
 
@@ -62,13 +67,38 @@ sub _build_git_binary($self) {
     return $git;
 }
 
-sub _build_HEAD($self) {
+# The revision the extracted index sits at. The refresh job moves it daily, so a
+# worker re-reads it: an answer cached from a dead revision is a wrong answer, and
+# the cache namespace is named after it.
+sub HEAD($self) {
 
-    my $head = $self->git()->run(qw{rev-parse --short HEAD});
+    return $self->{HEAD}
+        if defined $self->{HEAD}
+        && ( time() - ( $self->{_head_at} // 0 ) ) <= HEAD_REFRESH();
+
+    $self->{_head_at} = time();
+
+    local $@;
+    my $head  = eval { scalar $self->git()->run(qw{rev-parse --short HEAD}) };
+    my $error = $@ // q{};
     chomp $head if defined $head;
-    die unless length($head);
 
-    return $head;
+    # git not answering must not move us onto an empty revision: the first read
+    # dies with git's own reason, a later one keeps the revision we already know
+    unless ( defined $head && length $head ) {
+        die $error || "Cannot read HEAD from the git repository"
+            unless defined $self->{HEAD};
+        warn "Cannot re-read HEAD, keeping $self->{HEAD}: $error";
+
+        return $self->{HEAD};
+    }
+
+    if ( !defined $self->{HEAD} || $head ne $self->{HEAD} ) {
+        $self->{HEAD} = $head;
+        delete $self->{cache};    # answers of another revision are no answers
+    }
+
+    return $self->{HEAD};
 }
 
 sub cpan_index_at($self) {
@@ -96,6 +126,16 @@ sub _build_cpan_index_at($self) {
     $out =~ s{['"]}{}g;
 
     return $out;
+}
+
+# Our namespace for the revision HEAD points at. HEAD drops it when the index
+# moves; it is built again when somebody removed the directory under our feet.
+sub cache($self) {
+
+    my $dir = $self->{cache};
+    return $dir if defined $dir && -d $dir;
+
+    return $self->{cache} = $self->_build_cache;
 }
 
 sub _build_cache($self) {
@@ -168,6 +208,13 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
                 next if -l $fdir;
                 next unless -d $fdir;
                 next if $fdir eq $current_cachedir;
+
+                # another worker still writes there: it sits on another revision
+                # and will move to ours by itself; purge it once it goes quiet
+                my $mtime = ( stat $fdir )[9] // 0;
+                next
+                    if time() - $mtime
+                    < ( $self->config->{timeout}->{grep_search} // 600 );
 
                 # purge old cache, in the same weird fashion
                 File::Path::remove_tree( $fdir, { safe => 1 } )

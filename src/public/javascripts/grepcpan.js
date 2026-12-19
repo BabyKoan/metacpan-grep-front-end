@@ -119,6 +119,9 @@ document.addEventListener('keydown', function(e) {
   /* Don't intercept if user is typing in an input/textarea */
   var tag = e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  /* A modified key is a browser shortcut (Ctrl+S saves, Ctrl+Shift+S captures):
+   * focus the search box for a bare 's' only. */
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 's' || e.keyCode === 83) {
     var searchInput = document.getElementById('search-input');
     if (searchInput) {

@@ -70,8 +70,9 @@ grepcpan:
       search_context:   	  5
       search_context_distro: 10
       search_context_file:   60
-   # the "common exclude rules" a request opts into with default-excludes=1;
-   # t/default-ignore-sync.t keeps it equal to defaultIgnoreList in grepcpan.js
+   # the "common exclude rules" a request opts into with default-excludes=1.
+   # The search form renders this string into data-default-ignore-list for
+   # grepcpan.js; t/default-excludes.t checks the page carries exactly this.
    default_ignore_files: "*.PL, /t/*, ppport.h, META.*, /inc/*, /local/*, *.md, *.json, *.yaml, *.yml, *.conf, cpanfile*, LICENSE, MANIFEST*, INSTALL, Changes, Copying, *.SKIP, *.ini, README, *.xml, *.js, .git*"
    gitrepo: '/home/toddr/metacpan-cpan-extracted'
    binaries:

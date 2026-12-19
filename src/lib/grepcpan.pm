@@ -55,6 +55,10 @@ hook after => sub ($response) {
 my $COOKIE_LAST_SEARCH = $Config->{'cookie'}->{'history_name'}
     or die "missing cookie:history entry";
 
+# The common exclude rules live here, in config.yml, and nowhere else: the
+# search form renders them for grepcpan.js, which holds no copy of its own.
+my $DEFAULT_IGNORE_FILES = $Config->{'default_ignore_files'};
+
 ###
 ### regular routes
 ###
@@ -153,6 +157,8 @@ get '/search' => sub {
         qci          => $qci,
         qifl         => $i{'qifl'},
         alert        => $alerts // {},
+
+        default_ignore_files => $DEFAULT_IGNORE_FILES,
     };
 };
 
@@ -191,7 +197,7 @@ get '/api/search' => sub {
 sub _with_default_excludes ($qifl) {
     return $qifl if defined $qifl && length $qifl;
     return param('default-excludes')
-        ? $Config->{'default_ignore_files'}
+        ? $DEFAULT_IGNORE_FILES
         : $qifl;
 }
 
@@ -282,7 +288,9 @@ sub home {
     template(
         'index' => {
             'title'         => 'grepcpan',
-            'cpan_index_at' => $grep->cpan_index_at()
+            'cpan_index_at' => $grep->cpan_index_at(),
+
+            default_ignore_files => $DEFAULT_IGNORE_FILES,
         }
     );
 }

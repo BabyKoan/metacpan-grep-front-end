@@ -17,7 +17,7 @@ use Test2::Tools::Explain;
 use Test2::Plugin::NoWarnings;
 
 use GrepCpan::Grep;
-use List::MoreUtils qw{natatime};
+use List::MoreUtils  qw{natatime};
 use Test::Grep::Repo qw{ git_bin need_cpan_extract };
 
 use File::Temp ();
@@ -98,7 +98,8 @@ my $query_looks_sane = validator(
                     field distro => D();
                     field files  => array {
                         all_items sub {
-                            like $_ => qr{^[/\w\-_\.\+]+$},
+                            like
+                                $_ => qr{^[/\w\-_\.\+]+$},
                                 'results/file: valid path file';
                         };
                     };
@@ -128,7 +129,7 @@ my $query_looks_sane = validator(
             field search_in_progress => $is_boolean;  # cannot guess the value
             field 'time_elapsed'     => match(qr{^[0-9]+\.[0-9]+});
             field version            => D();
-            field adjusted_request => hash{};
+            field adjusted_request   => hash {};
 
         }
     }

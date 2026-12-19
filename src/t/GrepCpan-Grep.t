@@ -68,15 +68,13 @@ foreach my $k ( sort keys %$test_methods ) {
 
 ok -x $grep->git_binary, "git is executable";
 
-like $grep->current_version,
-    qr{^
+like $grep->current_version, qr{^
         [0-9]+\.[0-9_]+
         -cache-
         [0-9]+\.[0-9]+
         -cpan-
         [0-9a-f]+
-    $}xs,
-    "current_version";
+    $}xs, "current_version";
 
 {
     my $valid_input = {

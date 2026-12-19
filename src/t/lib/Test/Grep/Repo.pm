@@ -9,18 +9,25 @@ package Test::Grep::Repo;
 use v5.036;
 
 use Exporter 'import';
-use File::Path      ();
-use File::Spec      ();
-use File::Temp      ();
-use FindBin         ();
-use Git::Repository ();
+use File::Path          ();
+use File::Spec          ();
+use File::Temp          ();
+use FindBin             ();
+use Git::Repository     ();
 use Test2::Tools::Basic qw( skip_all );
 
 our @EXPORT_OK
     = qw( git_bin cpan_extract need_cpan_extract temp_repo test_repo );
 
-my @GIT_CANDIDATES
-    = qw( /usr/bin/git /usr/local/bin/git /opt/homebrew/bin/git /opt/local/bin/git );
+my @GIT_CANDIDATES = qw(
+    /usr/bin/git
+    /usr/local/bin/git
+    /opt/homebrew/bin/git
+    /opt/local/bin/git
+);
+
+# The lite clone `make` puts next to this repository, seen from src/t.
+my $LITE_CLONE = "$FindBin::Bin/../../../metacpan-cpan-extracted-lite";
 
 # Temp directories behind temp_repo(), held until the test process exits.
 my @temp_dirs;
@@ -33,16 +40,11 @@ sub git_bin () {
 # repository: $GREPCPAN_TEST_REPO, the lite clone beside this repository, the path
 # the test container mounts.
 sub cpan_extract () {
-    my @candidates = (
-        $ENV{GREPCPAN_TEST_REPO},
-        File::Spec->catdir( $FindBin::Bin, '..', '..', '..',
-            'metacpan-cpan-extracted-lite' ),
-        '/metacpan-cpan-extracted',
-    );
-
-    for my $path (@candidates) {
+    for my $path ( $ENV{GREPCPAN_TEST_REPO},
+        $LITE_CLONE, '/metacpan-cpan-extracted' )
+    {
         next unless defined $path && length $path;
-        return $path if -d $path && -d File::Spec->catdir( $path, '.git' );
+        return $path if -d $path  && -d File::Spec->catdir( $path, '.git' );
     }
     return;
 }
@@ -63,9 +65,13 @@ sub temp_repo () {
     my $git = git_bin();
     skip_all 'no git binary available' unless defined $git;
 
-    my $dir  = File::Temp->newdir( 'grep-repo-XXXXXX', DIR => '/tmp', UNLINK => 1 );
+    my $dir = File::Temp->newdir(
+        'grep-repo-XXXXXX',
+        DIR    => '/tmp',
+        UNLINK => 1
+    );
     my $repo = File::Spec->catdir( $dir->dirname, 'extract' );
-    my $lib  = File::Spec->catdir( $repo, 'distros', 'A', 'Acme-1.00', 'lib' );
+    my $lib = File::Spec->catdir( $repo, 'distros', 'A', 'Acme-1.00', 'lib' );
 
     File::Path::make_path($lib);
     my $file = File::Spec->catfile( $lib, 'Acme.pm' );
@@ -76,8 +82,12 @@ sub temp_repo () {
     Git::Repository->run( 'init', '-q', $repo, { git => $git } );
     my $r = Git::Repository->new( work_tree => $repo, { git => $git } );
     $r->run( 'add', '-A' );
-    $r->run( '-c', 'user.email=test@example.com', '-c', 'user.name=Test',
-        'commit', '-q', '-m', 'test fixture' );
+    $r->run(
+        '-c',     'user.email=test@example.com',
+        '-c',     'user.name=Test',
+        'commit', '-q',
+        '-m',     'test fixture'
+    );
 
     push @temp_dirs, $dir;
     return $repo;

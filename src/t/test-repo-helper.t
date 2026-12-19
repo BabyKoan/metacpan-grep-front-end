@@ -4,8 +4,8 @@ use Test2::V0;
 use Test2::Tools::Explain;
 use Test2::Plugin::NoWarnings;
 
-use File::Spec ();
-use File::Temp ();
+use File::Spec      ();
+use File::Temp      ();
 use Git::Repository ();
 
 use Test::Grep::Repo qw( git_bin cpan_extract temp_repo test_repo );
@@ -20,7 +20,8 @@ my $own = temp_repo();
     is cpan_extract(), $own, 'GREPCPAN_TEST_REPO names the extract used';
 }
 
-my $plain = File::Temp->newdir( 'grep-plain-XXXXXX', DIR => '/tmp', UNLINK => 1 );
+my $plain
+    = File::Temp->newdir( 'grep-plain-XXXXXX', DIR => '/tmp', UNLINK => 1 );
 {
     local $ENV{GREPCPAN_TEST_REPO} = $plain->dirname;
     isnt cpan_extract(), $plain->dirname,

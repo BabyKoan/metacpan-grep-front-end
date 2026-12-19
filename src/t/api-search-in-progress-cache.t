@@ -40,7 +40,8 @@ my $test = Plack::Test->create( grepcpan->to_app );
 
 $search_in_progress = 1;
 my $running = $test->request( GET '/api/search?q=package' );
-ok $running->is_success, '[GET /api/search while the search is running] successful';
+ok $running->is_success,
+    '[GET /api/search while the search is running] successful';
 is $running->header('Cache-Control'), 'no-store',
     'an unfinished search is not cached'
     or diag( explain( $running->headers->as_string ) );
@@ -49,7 +50,8 @@ ok !defined $running->header('Surrogate-Control'),
 
 $search_in_progress = 0;
 my $finished = $test->request( GET '/api/search?q=package' );
-ok $finished->is_success, '[GET /api/search once the search is done] successful';
+ok $finished->is_success,
+    '[GET /api/search once the search is done] successful';
 like $finished->header('Cache-Control'), qr{max-age=},
     'a finished search keeps its cache headers'
     or diag( explain( $finished->headers->as_string ) );

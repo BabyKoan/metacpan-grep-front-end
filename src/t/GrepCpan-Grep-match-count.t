@@ -10,9 +10,9 @@ use GrepCpan::Grep;
 # GrepCpan::Grep reports the app version, which grepcpan.pm owns
 $grepcpan::VERSION = '0.01';
 
-use File::Path    ();
-use File::Temp    ();
-use Time::HiRes   qw{sleep};
+use File::Path  ();
+use File::Temp  ();
+use Time::HiRes qw{sleep};
 
 # A search wider than limit.files_per_search is answered from the raw cache the
 # background grep writes. That file ends with a padding line before its end
@@ -24,8 +24,11 @@ ok -d $tmpdir, "using tmp directory: $tmpdir";
 
 # the cache root is purged down to its current version directory: the fixture
 # repository must not live inside it
-my $home     = File::Temp->newdir( "grep-fixture-XXXXXX", DIR => q[/tmp],
-    UNLINK => 1 );
+my $home = File::Temp->newdir(
+    "grep-fixture-XXXXXX",
+    DIR    => q[/tmp],
+    UNLINK => 1
+);
 
 my $git;
 foreach my $c (
@@ -38,16 +41,18 @@ foreach my $c (
 die "missing git binary" unless defined $git && length $git;
 
 # a repository of three files matching 'sub', in two distros
-my $repo = $home->dirname . '/extracted';
+my $repo  = $home->dirname . '/extracted';
 my %files = (
     'distros/A/Acme-1.00/lib/Acme.pm' => "package Acme;\nsub new { 1 }\n1;\n",
-    'distros/A/Acme-1.00/t/01-load.t' => "use Test::More;\nsub loaded { 1 }\n",
-    'distros/B/Beta-0.01/lib/Beta.pm' => "package Beta;\nsub beta { 1 }\n1;\n",
-    'distros/B/Beta-0.01/README'      => "Beta is a module. Nothing here.\n",
+    'distros/A/Acme-1.00/t/01-load.t' =>
+        "use Test::More;\nsub loaded { 1 }\n",
+    'distros/B/Beta-0.01/lib/Beta.pm' =>
+        "package Beta;\nsub beta { 1 }\n1;\n",
+    'distros/B/Beta-0.01/README' => "Beta is a module. Nothing here.\n",
 );
 
 for my $path ( sort keys %files ) {
-    my ( $dir ) = $path =~ m{^(.*)/}xms;
+    my ($dir) = $path =~ m{^(.*)/}xms;
     File::Path::make_path("$repo/$dir");
     open my $fh, '>', "$repo/$path" or die "cannot write $path: $!";
     print {$fh} $files{$path};
@@ -55,12 +60,11 @@ for my $path ( sort keys %files ) {
 }
 
 my @git = (
-    $git, '-C',     $repo,
-    '-c', 'user.email=skuggi@grep.cpan',
+    $git, '-C', $repo, '-c', 'user.email=skuggi@grep.cpan',
     '-c', 'user.name=skuggi',
 );
-system( @git, 'init' ) == 0 or die "git init failed";
-system( @git, 'add', '-A' ) == 0 or die "git add failed";
+system( @git, 'init' ) == 0                     or die "git init failed";
+system( @git, 'add', '-A' ) == 0                or die "git add failed";
 system( @git, 'commit', '-qm', 'fixture' ) == 0 or die "git commit failed";
 
 my $config = {
@@ -69,12 +73,12 @@ my $config = {
         'directory' => $tmpdir,
         'version'   => "0.$$"
     },
-    'cookie'   => { 'history_name' => 'lastsearch', 'history_size' => '20' },
-    'gitrepo'  => $repo,
-    'limit'    => {
+    'cookie'  => { 'history_name' => 'lastsearch', 'history_size' => '20' },
+    'gitrepo' => $repo,
+    'limit'   => {
         'distros_per_page'      => '30',
         'files_git_run_bg'      => '2000',
-        'files_per_search'      => '1',    # force the background cache path
+        'files_per_search'      => '1',      # force the background cache path
         'search_context'        => '5',
         'search_context_distro' => '5',
         'search_context_file'   => '5',
@@ -97,7 +101,8 @@ for my $attempt ( 1 .. 50 ) {
 
 is $result->{search_in_progress}, 0, 'the background search finished'
     or diag( explain($result) );
-is $result->{match}{files}, 3, 'three files matched, the padding line excluded'
+is $result->{match}{files}, 3,
+    'three files matched, the padding line excluded'
     or diag( explain( $result->{match} ) );
 is $result->{match}{distros}, 2, 'in two distributions'
     or diag( explain( $result->{match} ) );

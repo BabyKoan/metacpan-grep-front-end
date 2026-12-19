@@ -149,9 +149,12 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
                     ( $self->config()->{'cache'}->{'version'} || 0 );
                 next if -l $fdir;
                 next unless -d $fdir;
-                next unless length $fdir > 5;
 
-         # kind of dangerous but should be ok, we are controlling these values
+                # the cache root is a shared directory: /var/tmp in
+                # production-docker, /tmp in unit-tests. Only a version
+                # directory — digits and dots — is ours to purge.
+                next unless $dir =~ m{\A \d+ (?: [.] \d+ )* \z}xms;
+
                 File::Path::remove_tree( $fdir, { safe => 1 } )
                     or warn "Failed to remove $fdir: $!";
             }
@@ -169,7 +172,9 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
                 next unless -d $fdir;
                 next if $fdir eq $current_cachedir;
 
-                # purge old cache, in the same weird fashion
+                # only the per-HEAD directories _build_cache wrote live here
+                next unless $dir =~ m{\A HEAD- }xms;
+
                 File::Path::remove_tree( $fdir, { safe => 1 } )
                     or warn "Failed to remove $fdir: $!";
             }

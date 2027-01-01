@@ -43,6 +43,10 @@ use constant CACHE_IS_ENABLED => 1;
 # how long a cache directory must sit untouched before the cleanup removes it
 use constant CACHE_IDLE_SECONDS => 7 * 24 * 60 * 60;
 
+# how long a worker may keep the index revision it read, and so how late a
+# search may still be answered from a revision the refresh has replaced
+use constant HEAD_REFRESH_SECONDS => 600;
+
 sub _build_git($self) {
 
     my $gitdir = $self->massage_path( $self->config()->{'gitrepo'} );
@@ -72,6 +76,29 @@ sub _build_HEAD($self) {
     die unless length($head);
 
     return $head;
+}
+
+# A worker process lives longer than the daily index refresh, and HEAD is
+# memoized, so it has to be re-read: otherwise the worker keeps answering from
+# the revision it first saw while the footer advertises the live one.
+sub _refresh_HEAD($self) {
+
+    my $now = time();
+    return
+        if $self->{__HEAD_refreshed_at}
+        && ( $now - $self->{__HEAD_refreshed_at} ) < HEAD_REFRESH_SECONDS;
+    $self->{__HEAD_refreshed_at} = $now;
+
+    # an unreadable index: keep serving from the namespace we have
+    my $head = eval { $self->_build_HEAD() };
+    return unless defined $head && length $head;
+    return if $head eq ( $self->{HEAD} // q{} );
+
+    # the index moved, so the cache namespace built from it moves too
+    delete $self->{HEAD};
+    delete $self->{cache};
+
+    return;
 }
 
 sub cpan_index_at($self) {
@@ -331,6 +358,9 @@ sub do_search ( $self, %opts ) {
     # pick the flavor from characters: most UTF-8 bytes are not \p{L}
     $opts{flavor} = _get_git_grep_flavor($search);
 
+    # the index moves under a long-lived worker; follow it before caching
+    $self->_refresh_HEAD();
+
     # git and md5_hex take bytes, and the files hold UTF-8
     $opts{search} = Encode::encode( 'UTF-8', $search );
     my $results = $self->_do_search(%opts);
@@ -528,13 +558,12 @@ sub _parse_git_grep_output ( $matches, $cache ) {
 }
 
 sub current_version($self) {
-    my $now       = time();
-    my $cache_ttl = 600;      # 10 minutes in seconds
+    my $now = time();
 
-    # Check if we need to refresh the cache
+    # the footer and the cache namespace move on the same beat
     if (   !exists $self->{__version__}
         || !exists $self->{__version_timestamp__}
-        || ( $now - $self->{__version_timestamp__} ) > $cache_ttl )
+        || ( $now - $self->{__version_timestamp__} ) > HEAD_REFRESH_SECONDS )
     {
 
         $self->{__version__} = join(

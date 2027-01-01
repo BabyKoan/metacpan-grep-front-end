@@ -765,6 +765,15 @@ sub _get_match_cache(
             . $search_distro
             . '/*';    # add a / to do not match some other distro
     }
+    elsif ( defined $search_distro && length $search_distro ) {
+
+        # the filter cannot become a pathspec, so the search covers every
+        # distro: say so, or the page just contradicts its own summary line
+        $adjusted_request->{'qd'} = {
+            error => "Incorrect distro filter: cannot filter on '$search_distro'",
+            value => q{},
+        };
+    }
 
     # filter on some type files distro + query filetype
     if ( my $rules = $self->_parse_and_check_query_filetype($query_filetype, $adjusted_request) ) {

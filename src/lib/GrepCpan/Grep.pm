@@ -751,8 +751,11 @@ sub _get_match_cache(
     $search_distro =~ s{\.\*}{*}g if defined $search_distro;
 
     # the distro can either come from url or the query with some glob
+    # a '..' segment is not a distro name: it would move the pathspec out of
+    # distros/ (distros/./../* is the whole repository), so it is refused here
     if (   defined $search_distro
         && length($search_distro)
+        && $search_distro !~ m{(?:\A|/)\.\.(?:/|\z)}
         && $search_distro =~ qr{^([0-9a-zA-Z_\*\.])[0-9a-zA-Z_\*\.\-]*$} )
     {
         # replace the disros search

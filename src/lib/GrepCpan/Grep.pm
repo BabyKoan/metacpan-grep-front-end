@@ -905,7 +905,10 @@ sub _get_match_cache(
         search             => $search,
         search_in_progress => $search_in_progress
     };
-    my $match_files = scalar @$list_files;
+
+    # a raw cache file ends with a padding newline before its marker, so a
+    # search answered from one carries an empty entry: count files, not lines
+    my $match_files = grep {length} @$list_files;
     $cache->{is_incomplete} = 1 if $match_files >= $raw_limit;
 
     my $last_distro;

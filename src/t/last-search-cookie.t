@@ -97,4 +97,31 @@ sub recent_searches_of {
         or diag recent_searches_of($res);
 }
 
+# 6. the history has to fit in one cookie, or the browser drops the whole thing
+{
+    ok length grepcpan::config()->{'grepcpan'}->{'default_ignore_files'},
+        'config.yml holds the default exclude rules';
+
+    my ( $cookie, $wire_bytes, $entries ) = ( '', 0, 0 );
+    for my $i ( 1 .. 25 ) {
+        my $res
+            = $test->request(
+            GET "/search?q=Query$i&qft=%2A.pm&default-excludes=on",
+            ( $cookie ? ( Cookie => $cookie ) : () ) );
+        my ($value)
+            = map { /lastsearch=([^;]*)/ ? $1 : () }
+            $res->header('Set-Cookie');
+        $wire_bytes = length( $value // '' );
+        $cookie     = 'lastsearch=' . ( $value // '' );
+        my ($nav) = $res->content =~ m{(<nav class="gc-recent".*?</nav>)}s;
+        $entries = () = ( $nav // '' ) =~ m{<li>}g;
+    }
+
+    cmp_ok $wire_bytes, '<', 4096,
+        "the cookie fits the ~4 kB a browser accepts (got $wire_bytes bytes)"
+        or diag "cookie: $cookie";
+    cmp_ok $entries, '>', 1,
+        "and it still lists several recent searches (got $entries)";
+}
+
 done_testing;

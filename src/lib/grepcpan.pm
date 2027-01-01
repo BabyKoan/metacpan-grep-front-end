@@ -55,6 +55,12 @@ hook after => sub ($response) {
 my $COOKIE_LAST_SEARCH = $Config->{'cookie'}->{'history_name'}
     or die "missing cookie:history entry";
 
+# A browser drops a cookie of more than ~4 kB without a word, so a history that
+# grows past that loses itself entirely. Dancer2 escapes the value once more on
+# its way out, which can triple a byte: a third of the limit is what we may
+# store. Entries are newest first, so the ones that go are the oldest.
+use constant MAX_HISTORY_BYTES => 1300;
+
 ###
 ### regular routes
 ###
@@ -219,6 +225,14 @@ sub _update_history_cookie ($params)
         unshift @last_searches, $entry;    # move it first
         @last_searches = splice( @last_searches, 0,
             $Config->{'cookie'}->{'history_size'} );
+
+        # and keep only the newest of those that fit in one cookie
+        my $bytes = 0;
+        @last_searches = grep {
+            $bytes += length( uri_escape_utf8($_) ) + length $separator;
+            $bytes <= MAX_HISTORY_BYTES;
+        } @last_searches;
+
         cookie
             $COOKIE_LAST_SEARCH =>
             join( $separator, map { uri_escape_utf8($_) } @last_searches ),

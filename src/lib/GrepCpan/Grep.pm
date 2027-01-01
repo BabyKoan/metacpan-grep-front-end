@@ -22,12 +22,12 @@ use Simple::Accessor qw{
     git_binary root HEAD
 };
 
-use POSIX              qw{:sys_wait_h setsid};
-use Time::HiRes        ();
-use File::Path         ();
-use File::Slurper      ();
-use IO::Handle         ();
-use Fcntl              qw(:flock SEEK_END);
+use POSIX         qw{:sys_wait_h setsid};
+use Time::HiRes   ();
+use File::Path    ();
+use File::Slurper ();
+use IO::Handle    ();
+use Fcntl         qw(:flock SEEK_END);
 
 use FindBin;
 use utf8;
@@ -39,6 +39,9 @@ use constant END_OF_FILE_MARKER => qq{##______END_OF_FILE_MARKER______##};
 use constant TOO_BUSY_MARKER    => qq{##______TOO_BUSY_MARKER______##};
 
 use constant CACHE_IS_ENABLED => 1;
+
+# how long a cache directory must sit untouched before the cleanup removes it
+use constant CACHE_IDLE_SECONDS => 7 * 24 * 60 * 60;
 
 sub _build_git($self) {
 
@@ -131,11 +134,48 @@ sub _build_root($self) {
     return $FindBin::Bin . '/';
 }
 
+# Our cache has a shape: a version directory holds nothing but HEAD-<sha>
+# namespaces, and a namespace is named HEAD-<sha>. A directory under the cache
+# root that does not have that shape belongs to another program — the cache
+# root is /var/tmp in the container — and is never removed.
+sub _is_our_version_directory( $self, $dir ) {
+
+    opendir( my $dh, $dir ) or return;
+    my @entries = grep { $_ ne q{.} && $_ ne q{..} } readdir($dh);
+    closedir($dh);
+
+    # a half-written directory stays: it is a leak, not a deletion
+    return unless @entries;
+
+    for my $entry (@entries) {
+        return unless $entry =~ m{^ HEAD- [^/]+$ }x;
+        return unless -d $dir . q{/} . $entry;
+    }
+
+    return 1;
+}
+
+# idle_days is how long a cache directory must go untouched before the cleanup
+# removes it: a fresh one may belong to a worker still searching in it
+sub _cache_idle_seconds($self) {
+
+    my $days = $self->config()->{'cache'}->{'idle_days'};
+    return $days * 24 * 60 * 60 if $days && $days > 0;
+
+    return CACHE_IDLE_SECONDS;
+}
+
+sub _is_idle ( $path, $idle_seconds ) {
+
+    my $mtime = ( stat($path) )[9] // 0;
+    return ( time() - $mtime ) >= $idle_seconds;
+}
+
 sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
 
     return unless $current_cachedir;
 
-    my @path = split qr{/}, $current_cachedir;
+    my $idle = $self->_cache_idle_seconds;
 
     if ( my $cache_root = $self->config()->{'cache'}->{'directory'} ) {
 
@@ -149,9 +189,9 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
                     ( $self->config()->{'cache'}->{'version'} || 0 );
                 next if -l $fdir;
                 next unless -d $fdir;
-                next unless length $fdir > 5;
+                next unless $self->_is_our_version_directory($fdir);
+                next unless _is_idle( $fdir, $idle );
 
-         # kind of dangerous but should be ok, we are controlling these values
                 File::Path::remove_tree( $fdir, { safe => 1 } )
                     or warn "Failed to remove $fdir: $!";
             }
@@ -160,7 +200,7 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
 
     if ( my $version_cache = $self->_current_cache_version_directory() ) {
 
-        # purge old HEAD directories for the same version
+        # purge the other HEAD namespaces of this version
         if ( opendir( my $tmp_dh, $version_cache ) ) {
             foreach my $dir ( readdir($tmp_dh) ) {
                 next if $dir eq '.' || $dir eq '..';
@@ -168,8 +208,9 @@ sub cache_cleanup( $self, $current_cachedir = undef ) {    # aka tmpwatch
                 next if -l $fdir;
                 next unless -d $fdir;
                 next if $fdir eq $current_cachedir;
+                next unless $dir =~ m{^ HEAD- }x;
+                next unless _is_idle( $fdir, $idle );
 
-                # purge old cache, in the same weird fashion
                 File::Path::remove_tree( $fdir, { safe => 1 } )
                     or warn "Failed to remove $fdir: $!";
             }
@@ -330,9 +371,10 @@ sub _do_search ( $self, %opts ) {
     my ( $search, $flavor, $page, $search_distro, $search_file,
         $filetype, $caseinsensitive, $ignore_files )
         = (
-        $opts{search}, $opts{flavor}, $opts{page}, $opts{search_distro},
-        $opts{search_file}, $opts{filetype}, $opts{caseinsensitive},
-        $opts{ignore_files}
+        $opts{search},          $opts{flavor},
+        $opts{page},            $opts{search_distro},
+        $opts{search_file},     $opts{filetype},
+        $opts{caseinsensitive}, $opts{ignore_files}
         );
 
     $page //= 0;
@@ -340,8 +382,8 @@ sub _do_search ( $self, %opts ) {
 
     #
     my $cache
-        = $self->_get_match_cache( $search, $flavor, $search_distro, $filetype,
-        $caseinsensitive, $ignore_files );
+        = $self->_get_match_cache( $search, $flavor, $search_distro,
+        $filetype, $caseinsensitive, $ignore_files );
 
     my $is_a_known_distro
         = defined $search_distro
@@ -462,6 +504,7 @@ sub _parse_git_grep_output ( $matches, $cache ) {
 
         # git prints bytes: decode before cutting so no character is split
         $line = Encode::decode( 'UTF-8', $line );
+
         # cap long lines (minified js and the like)
         if ( length($line) > 250 ) {
             $line = substr( $line, 0, 250 ) . '...';
@@ -495,7 +538,7 @@ sub current_version($self) {
             '-',
             $grepcpan::VERSION,
             'cache' => $self->config()->{'cache'}->{'version'},
-            'cpan' =>
+            'cpan'  =>
                 eval { scalar $self->git->run(qw{rev-parse --short HEAD}) }
                 // '',
         );
@@ -638,20 +681,23 @@ sub _load_cache ( $self, $cache_file ) {
     return $data;
 }
 
-sub _parse_and_check_query_filetype ( $self, $query_filetype, $adjusted_request={} ) {
+sub _parse_and_check_query_filetype ( $self, $query_filetype,
+    $adjusted_request = {} )
+{
 
     return unless length $query_filetype;
 
     my $rules = $self->_parse_query_filetype($query_filetype);
 
-    my $r = $rules // [];
+    my $r     = $rules // [];
     my $value = join( ',', @$r );
     $query_filetype =~ s{\s+}{}g;
     if ( $query_filetype ne $value ) {
         $adjusted_request->{'qft'} = {
-            error => "Incorrect search filter: invalid characters - $query_filetype",
-            value  => $value,
-        }
+            error =>
+                "Incorrect search filter: invalid characters - $query_filetype",
+            value => $value,
+        };
     }
 
     return $rules;
@@ -672,22 +718,23 @@ sub _parse_query_filetype ( $self, $query_filetype ) {
     return \@filetypes;
 }
 
-sub _parse_and_check_ignore_files ( $self, $ignore_files, $adjusted_request={} ) {
+sub _parse_and_check_ignore_files ( $self, $ignore_files,
+    $adjusted_request = {} )
+{
 
     return unless length $ignore_files;
 
     my $rules = $self->_parse_ignore_files($ignore_files);
 
-    if ( ! $rules ) {
+    if ( !$rules ) {
         $adjusted_request->{'qifl'} = {
             error => "Incorrect ignore files: invalid characters.",
-            value  => $ignore_files, # not updated
-        }
+            value => $ignore_files,    # not updated
+        };
     }
 
     return $rules;
 }
-
 
 # convert a string of patterns (file to exclude) to a list of git rules to ignore the path
 # t/*, *.md, *.json, *.yaml, *.yml, *.conf, cpanfile, LICENSE, MANIFEST, INSTALL, Changes, Makefile.PL, Build.PL, Copying, *.SKIP, *.ini, README
@@ -744,7 +791,7 @@ sub _get_match_cache(
 
     $search_distro =~ s{::+}{-}g if defined $search_distro;
 
-    # strip leading ^ anchor — the glob is already anchored by directory structure
+# strip leading ^ anchor — the glob is already anchored by directory structure
     $search_distro =~ s{^\^}{} if defined $search_distro;
 
     # '.*' is the regex spelling of the glob '*'
@@ -764,7 +811,12 @@ sub _get_match_cache(
     }
 
     # filter on some type files distro + query filetype
-    if ( my $rules = $self->_parse_and_check_query_filetype($query_filetype, $adjusted_request) ) {
+    if (
+        my $rules = $self->_parse_and_check_query_filetype(
+            $query_filetype, $adjusted_request
+        )
+        )
+    {
         my $base_search   = $git_cmd[-1];
         my $is_first_rule = 1;
         foreach my $rule (@$rules) {
@@ -781,7 +833,12 @@ sub _get_match_cache(
         }
     }
 
-    if ( my $rules = $self->_parse_and_check_ignore_files($ignore_files, $adjusted_request) ) {
+    if (
+        my $rules = $self->_parse_and_check_ignore_files(
+            $ignore_files, $adjusted_request
+        )
+        )
+    {
         push @git_cmd, $rules->@*;
     }
 
@@ -1012,7 +1069,7 @@ sub run_git_cmd_limit ( $self, %opts ) {
                 qq{\n};    # in case of the last line did not had a newline
             print {$to_cache} END_OF_FILE_MARKER() . qq{\n};
         }
-        print {$CW} END_OF_FILE_MARKER() . qq{\n}       if $can_write_to_pipe;
+        print {$CW} END_OF_FILE_MARKER() . qq{\n} if $can_write_to_pipe;
         say "-- Request finished by kid: $counter lines - "
             . join( ' ', 'git', @$cmd );
         exit $?;

@@ -79,4 +79,7 @@ grepcpan:
    cache:
       directory: '~APPDIR~/var/tmp'
       version: '2.11'
+      # a cache directory is removed once nothing has been written into it for
+      # this many days; a fresh one may hold a search another worker is running
+      idle_days: 7
 

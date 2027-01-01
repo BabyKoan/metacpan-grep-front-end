@@ -198,9 +198,8 @@ sub _update_history_cookie ($params)
 
     my $separator = q{||};
 
-    my $value = Encode::decode( 'UTF-8', cookie($COOKIE_LAST_SEARCH) );
-
-    my @last_searches = split( qr{\Q$separator\E}, $value // '' );
+    my @last_searches = map { _unescape_utf8($_) }
+        split( qr{\Q$separator\E}, cookie($COOKIE_LAST_SEARCH) // '' );
 
     my $search = ref $params eq 'HASH' ? $params->{q} : $params;
 
@@ -222,7 +221,7 @@ sub _update_history_cookie ($params)
             $Config->{'cookie'}->{'history_size'} );
         cookie
             $COOKIE_LAST_SEARCH =>
-            Encode::encode( 'UTF-8', join( $separator, @last_searches ) ),
+            join( $separator, map { uri_escape_utf8($_) } @last_searches ),
             expires   => "21 days",
             http_only => 1,
             same_site => 'Lax';
@@ -230,6 +229,13 @@ sub _update_history_cookie ($params)
 
     # return structured data for the template
     return [ map { _parse_search_entry($_) } @last_searches ];
+}
+
+# A percent-escape holds UTF-8 bytes: unescape alone leaves text one latin-1
+# round trip from mojibake. Dancer2 also unescapes and splits a cookie value on
+# '&', the separator used inside an entry too — so entries are stored escaped.
+sub _unescape_utf8 ($text) {
+    return Encode::decode( 'UTF-8', uri_unescape($text) );
 }
 
 sub _build_search_entry ($params) {
@@ -245,7 +251,7 @@ sub _build_search_entry ($params) {
 sub _extract_q ($entry) {
     # handle both old format (plain string) and new format (query string)
     if ( $entry =~ m{(?:^|&)q=([^&]*)} ) {
-        return uri_unescape($1);
+        return _unescape_utf8($1);
     }
     return $entry;    # legacy plain search term
 }
@@ -260,7 +266,7 @@ sub _parse_search_entry ($entry) {
         }
         return {
             query_string => $entry,
-            display      => uri_unescape($params{q} // ''),
+            display      => _unescape_utf8( $params{q} // '' ),
         };
     }
 

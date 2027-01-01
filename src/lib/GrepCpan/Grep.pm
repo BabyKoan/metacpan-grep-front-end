@@ -664,7 +664,8 @@ sub _parse_query_filetype ( $self, $query_filetype ) {
 
     my @filetypes = split( /\s*,\s*/, $query_filetype );
     @filetypes
-        = grep { length($_) && m{^ [a-zA-Z0-9_\-\.\*\[\]\?]+ $}x } @filetypes;
+        = grep { length($_) && m{ \A [a-zA-Z0-9_\-\.\*\[\]\?]+ \z }x }
+        @filetypes;
 
     # ignore rules using '..'
     return if grep {m{\.\.}} @filetypes;
@@ -695,7 +696,8 @@ sub _parse_ignore_files ( $self, $ignore_files ) {
 
     return unless length $ignore_files;
 
-    my @ignorelist = grep { length($_) && m{^ [a-zA-Z0-9_\-\.\*/\[\]\?]+ $}x }
+    my @ignorelist
+        = grep { length($_) && m{ \A [a-zA-Z0-9_\-\.\*/\[\]\?]+ \z }x }
         split( /\s*,\s*/, $ignore_files );
 
     # ignore rules using '..'
@@ -756,7 +758,7 @@ sub _get_match_cache(
     if (   defined $search_distro
         && length($search_distro)
         && $search_distro !~ m{(?:\A|/)\.\.(?:/|\z)}
-        && $search_distro =~ qr{^([0-9a-zA-Z_\*\.])[0-9a-zA-Z_\*\.\-]*$} )
+        && $search_distro =~ qr{\A([0-9a-zA-Z_\*\.])[0-9a-zA-Z_\*\.\-]*\z} )
     {
         # replace the disros search
         $git_cmd[-1]
@@ -770,7 +772,8 @@ sub _get_match_cache(
         # the filter cannot become a pathspec, so the search covers every
         # distro: say so, or the page just contradicts its own summary line
         $adjusted_request->{'qd'} = {
-            error => "Incorrect distro filter: cannot filter on '$search_distro'",
+            error =>
+                "Incorrect distro filter: cannot filter on '$search_distro'",
             value => q{},
         };
     }
